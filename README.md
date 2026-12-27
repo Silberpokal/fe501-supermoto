@@ -17,8 +17,8 @@ Die Seite in einem aktuellen Browser am Computer öffnen, Bike wählen, **Fahren
 
 Gut zu wissen:
 - Die Liste zeigt offene Server allen, die das Spiel geöffnet haben, aber nur mit Bike, Nummer und Anzahl. Namen werden nirgends abgefragt.
-- Die Browser verbinden sich direkt miteinander (WebRTC). Dabei können Mitspieler technisch die Internetadresse der anderen sehen. Der öffentliche PeerJS-Dienst hilft nur beim Finden.
-- Manche Firmen-, Schul- oder Mobilnetze lassen direkte Verbindungen nicht zu.
+- Die Browser verbinden sich wenn möglich direkt miteinander (WebRTC, vermittelt von PeerJS). Dabei können Mitspieler technisch die Internetadresse der anderen sehen. Geht das nicht, läuft die Fahrt verschlüsselt über öffentliche MQTT-Verteiler.
+- Strenge Firmen- oder Schulnetze können beide Wege sperren.
 
 ## Steuerung
 | Taste | Funktion |
