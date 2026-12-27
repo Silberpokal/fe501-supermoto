@@ -187,6 +187,10 @@ window.Ride = {
     }
     function closeKeymap() { km.open = false; km.listen = null; $('#keymap').classList.add('hidden'); if (km.fromPause) togglePause(true); else { st.paused = false; lockPointer(); } }
     $('#kmClose').onclick = closeKeymap;
+    // Automatisch schalten: an, solange man es nicht ausschaltet (im Browser gespeichert)
+    const setAuto = on => { S.auto = on; S.autoT = 0; $('#kmAuto').setAttribute('aria-checked', on); $('#kmAutoV').textContent = on ? 'An' : 'Aus'; $('#gearL').textContent = on ? 'Auto' : 'Gang'; };
+    { let on = true; try { on = localStorage.getItem('fe501.auto') !== '0'; } catch (err) { /* privat */ } setAuto(on); }
+    $('#kmAuto').onclick = e => { setAuto(!S.auto); e.currentTarget.blur(); try { localStorage.setItem('fe501.auto', S.auto ? '1' : '0'); } catch (err) { /* privat */ } };
     $('#kmReset').onclick = () => { bind = JSON.parse(JSON.stringify(DEF)); saveBind(); km.listen = null; renderKeymap(); };
     $('#keysBtn').onclick = e => { e.stopPropagation(); if (st.started) openKeymap(false); };
     $('#keymap').addEventListener('click', e => { if (km.listen && !e.target.classList.contains('kmSlot')) { km.listen = null; renderKeymap(); } });
@@ -381,7 +385,7 @@ window.Ride = {
     const p2 = n => String(Math.floor(n)).padStart(2, '0');
     function updateHUD(dt) {
       hudT += dt; const rpm = ph.rpm, W = S.wheelie, c = tricks.combo, a = S.th - S.gp;
-      el.spd.textContent = Math.round(ph.speedKmh); el.gear.textContent = S.gear === 0 ? 'N' : S.gear; el.gear.classList.toggle('shift', rpm > RED && S.gear < 6);
+      el.spd.textContent = Math.round(ph.speedKmh); el.gear.textContent = S.gear === 0 ? 'N' : S.gear; el.gear.classList.toggle('shift', !S.auto && rpm > RED && S.gear < 6);
       el.fill.style.strokeDashoffset = 100 - clamp(rpm / 100, 0, 100); el.fill.setAttribute('class', 'fill' + (S.limiter ? ' lim' : rpm > RED ? ' hot' : ''));
       if (hudT > 0.08) { hudT = 0; el.rpm.textContent = Math.round(rpm / 50) * 50; el.lean.textContent = Math.round(Math.abs(S.phi) * 57.3) + '°'; el.pitch.textContent = Math.round(a * 57.3) + '°'; const t = st.now; el.tc.textContent = `${p2(t / 3600)}:${p2(t / 60 % 60)}:${p2(t % 60)}:${p2(t % 1 * 60)}`; drawMap(); }
       el.bT.style.setProperty('--v', S.thrUse.toFixed(3)); el.bF.style.setProperty('--v', S.bFUse.toFixed(3)); el.bR.style.setProperty('--v', S.bRUse.toFixed(3)); el.bC.style.setProperty('--v', S.clutch.toFixed(3));

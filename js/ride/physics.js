@@ -47,7 +47,7 @@
     const S = {
       x: 0, z: 0, y: 0, psi: 0, v: 0, vy: 0, th: 0, wth: 0, phi: 0, wphi: 0, beta: 0,
       wR: 0, wF: 0, we: P.idle * Math.PI / 30, aR: 0, aF: 0, chain: 0,
-      gear: 1, locked: false, shiftT: 0, cutT: 0, boost: 1,
+      gear: 1, locked: false, shiftT: 0, cutT: 0, boost: 1, auto: false, autoT: 0, autoG: 0,
       thr: 0, thrUse: 0, clutchUse: 0, bF: 0, bFUse: 0, bR: 0, bRUse: 0, clutch: 0, steer: 0, body: 0,
       cRv: 0, cFv: 0, pcR: 0, pcF: 0, NR: NR0, NF: NF0, slipR: 0, slideR: 0, slideF: 0, limiter: false,
       pose: 0, kn: 0, su: 0, bH: 0, pY: 0, bpN: BP,                     // Pose: 0 sitzt, 1 Knee Knock, 2 Stand-Up; kn / su = wie weit eingenommen; bH = Left-Hand Brake
@@ -102,9 +102,21 @@
 
       // ---------- Schalten ----------
       S.shiftT -= dt; S.cutT -= dt;
-      // Ausschliesslich von Hand: es gibt keine Automatik. Leerlauf nur im Stand mit gezogener Kupplung.
-      if (inp.shiftUp && S.shiftT <= 0.05 && S.gear < 6) { S.gear++; S.shiftT = 0.12; S.cutT = 0.06; S.locked = false; event('up'); }
-      if (inp.shiftDown && S.shiftT <= 0.05 && (S.gear > 1 || (S.gear === 1 && v < 1 && S.clutch > 0.5))) {
+      // Von Hand oder automatisch (S.auto). Leerlauf nur im Stand mit gezogener Kupplung.
+      let up = inp.shiftUp, down = inp.shiftDown; S.autoT -= dt; S.autoG = Math.max(inp.throttle, S.autoG - 0.35 * dt);     // autoG: wie sportlich gerade gefahren wird, klingt langsam ab
+      if (up || down) S.autoT = 2.5;                                // wer selbst schaltet, hat kurz Vorrang
+      else if (S.auto && S.autoT <= 0 && S.clutch < 0.3) {
+        if (S.gear === 0) up = S.thr > 0.05;
+        else if (rear) {
+          // Drehzahl aus dem Tempo über Grund: ein durchdrehendes oder blockiertes Rad löst nichts aus
+          const at = q => v / geo.rR * P.primary * P.final * P.ratios[q - 1] * 30 / Math.PI, hi = (S.wheelie.on ? 0.94 : lerp(0.47, 0.94, S.autoG)) * P.limiter, now = at(S.gear);
+          if (S.gear < 6 && inp.throttle > 0.05 && S.thr > 0.1 && rpm > hi && now > hi * 0.8) up = true;
+          else if (S.gear > 1 && now < (S.wheelie.on ? 2600 : lerp(3000, 5200, S.autoG)) && at(S.gear - 1) < hi * 0.86) down = true;
+          if (up || down) S.autoT = up ? 0.35 : 0.22;
+        }
+      }
+      if (up && S.shiftT <= 0.05 && S.gear < 6) { S.gear++; S.shiftT = 0.12; S.cutT = 0.06; S.locked = false; event('up'); }
+      if (down && S.shiftT <= 0.05 && (S.gear > 1 || (S.gear === 1 && v < 1 && S.clutch > 0.5))) {
         const nr = S.gear > 1 ? S.wR * P.primary * P.final * P.ratios[S.gear - 2] * 30 / Math.PI : 0;
         if (nr > P.limiter + 700) event('deny');                   // würde den Motor überdrehen
         else { S.gear--; S.shiftT = 0.12; S.locked = false; event('down'); if (S.gear > 0 && S.thr < 0.3) S.we = Math.min(P.limiter * 0.105, S.we + 160); }   // Zwischengas

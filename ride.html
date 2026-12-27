@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Fahren · FE 501</title>
-  <link rel="stylesheet" href="css/ui.css?v=48">
-  <link rel="stylesheet" href="css/ride.css?v=48">
+  <link rel="stylesheet" href="css/ui.css?v=49">
+  <link rel="stylesheet" href="css/ride.css?v=49">
   <script type="importmap">
   { "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
@@ -48,7 +48,7 @@
         <div class="spd"><span id="spd">0</span><small>km/h</small></div>
       </div>
       <div id="cap" class="edge" data-g>
-        <div class="gear"><b id="gear">1</b><span>Gang</span></div>
+        <div class="gear"><b id="gear">1</b><span id="gearL">Auto</span></div>
         <div class="pedals">
           <div><i id="barT"></i><span>Gas</span></div>
           <div><i id="barF"></i><span>Vorn</span></div>
@@ -119,6 +119,7 @@
         <h2 class="hd">Tasten</h2>
         <div class="kmHint">Feld anklicken, dann neue Taste drücken.<br><span class="kbd">Entf</span> leert das Feld, <span class="kbd">Esc</span> bricht ab.</div>
       </div>
+      <button class="kmAuto" id="kmAuto" role="switch" aria-checked="true"><span class="t">Automatisch schalten</span><span class="d">Gang hoch und runter gehen trotzdem jederzeit von Hand</span><b id="kmAutoV">An</b><i></i></button>
       <div class="kmGrid scroll" id="kmGrid"></div>
       <div class="kmFoot">
         <span>Gamepad: RT Gas · LT Bremse · Stick lenken · rechter Stick Körper · A Kupplung · B Hinterbremse · RB/LB Gang · Y Kamera · X Reset · Back Clip · Steuerkreuz ↓ Knee Knock, ↑ Stand-Up</span>
@@ -128,30 +129,30 @@
   </div>
   <div id="fade" class="out"></div>
 
-  <script src="js/glass.js?v=48"></script>
-  <script src="js/helpers.js?v=48"></script>
-  <script src="js/bike.js?v=48"></script>
-  <script src="js/bike-kit.js?v=48"></script>
-  <script src="js/bike-ktm.js?v=48"></script>
-  <script src="js/bikes.js?v=48"></script>
-  <script src="js/assemble.js?v=48"></script>
-  <script src="js/maps.js?v=48"></script>
-  <script src="js/ride/track.js?v=48"></script>
-  <script src="js/ride/world.js?v=48"></script>
-  <script src="js/ride/flaeche.js?v=48"></script>
-  <script src="js/ride/karte-pass.js?v=48"></script>
-  <script src="js/ride/karte-wolfertswil.js?v=48"></script>
-  <script src="js/ride/life.js?v=48"></script>
-  <script src="js/ride/physics.js?v=48"></script>
-  <script src="js/ride/rig.js?v=48"></script>
-  <script src="js/ride/audio.js?v=48"></script>
-  <script src="js/ride/perf.js?v=48"></script>
-  <script src="js/ride/send.js?v=48"></script>
-  <script src="js/relay.js?v=48"></script>
-  <script src="js/net.js?v=48"></script>
+  <script src="js/glass.js?v=49"></script>
+  <script src="js/helpers.js?v=49"></script>
+  <script src="js/bike.js?v=49"></script>
+  <script src="js/bike-kit.js?v=49"></script>
+  <script src="js/bike-ktm.js?v=49"></script>
+  <script src="js/bikes.js?v=49"></script>
+  <script src="js/assemble.js?v=49"></script>
+  <script src="js/maps.js?v=49"></script>
+  <script src="js/ride/track.js?v=49"></script>
+  <script src="js/ride/world.js?v=49"></script>
+  <script src="js/ride/flaeche.js?v=49"></script>
+  <script src="js/ride/karte-pass.js?v=49"></script>
+  <script src="js/ride/karte-wolfertswil.js?v=49"></script>
+  <script src="js/ride/life.js?v=49"></script>
+  <script src="js/ride/physics.js?v=49"></script>
+  <script src="js/ride/rig.js?v=49"></script>
+  <script src="js/ride/audio.js?v=49"></script>
+  <script src="js/ride/perf.js?v=49"></script>
+  <script src="js/ride/send.js?v=49"></script>
+  <script src="js/relay.js?v=49"></script>
+  <script src="js/net.js?v=49"></script>
   <script>if (/[?&]mp=1(&|$)/.test(location.search)) RideMaps.use(Net.map()); RideMaps.anzeigen(document);</script>
-  <script src="js/ride/friends.js?v=48"></script>
-  <script src="js/ride/main.js?v=48"></script>
+  <script src="js/ride/friends.js?v=49"></script>
+  <script src="js/ride/main.js?v=49"></script>
   <script type="module">
     import * as THREE from 'three';
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';

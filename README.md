@@ -27,7 +27,7 @@ Gut zu wissen:
 | **Leertaste** | Hinterradbremse |
 | **A** / **D** | Lenken |
 | **Strg** / **Shift** | Körper nach hinten / vorne |
-| **E** / **Q** | Gang hoch / runter |
+| **E** / **Q** | Gang hoch / runter (schaltet sonst automatisch, abschaltbar mit **H**) |
 | **X** / **Y** | Knee Knock / Stand-Up |
 | **B** / **G** | Left-Hand Brake / Kupplung |
 | **C** / **V** | Kamera / letzten Clip ansehen |
