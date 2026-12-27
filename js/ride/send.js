@@ -45,8 +45,9 @@
       g('lean', '2 Sekunden Knie am Boden', 1500, (S, x) => x.leanT > 2),
       g('x5', 'Combo mit 5 verschiedenen Tricks', 4000, (S, x) => x.combo && x.combo.list.length >= 5)
     ];
-    let queue = easy.concat(more.sort(() => Math.random() - 0.5));
-    const nextGoal = () => { if (!queue.length) queue = more.slice().sort(() => Math.random() - 0.5); T.goal = queue.shift(); on.goal(T.goal, T.done); };
+    const ohne = new Set((world.map && world.map.ohne) || []), da = l => l.filter(q => !ohne.has(q.id));           // Aufträge, die es auf dieser Karte nicht gibt, fallen weg
+    let queue = da(easy).concat(da(more).sort(() => Math.random() - 0.5));
+    const nextGoal = () => { if (!queue.length) queue = da(more).sort(() => Math.random() - 0.5); T.goal = queue.shift(); on.goal(T.goal, T.done); };
 
     const gain = (kind, pts, label) => {
       let c = T.combo; if (!c) c = T.combo = { base: 0, list: [], cnt: {}, t: 0, grace: 0, peak: 0, peakRate: 0, label: '' };

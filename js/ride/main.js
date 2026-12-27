@@ -68,7 +68,7 @@ window.Ride = {
     function lifeEvent(type, d) {
       if (!st.started) return;
       if (type === 'horn') { const dist = Math.hypot(d.x - S.x, d.z - S.z); audio.sfx('horn', { v: 0.28 * Math.min(1, 12 / Math.max(3, dist)), bus: d.bus }); }
-      else if (type === 'cheer') { audio.sfx('cheer', d); tricks.send += 12; flash(d.big ? 'Die Kehre tobt' : 'Applaus', 'Wheelie vor Publikum', true, 1.8); }
+      else if (type === 'cheer') { audio.sfx('cheer', d); tricks.send += 12; flash(d.big ? (world.trk.netz ? 'Die Kurve tobt' : 'Die Kehre tobt') : 'Applaus', 'Wheelie vor Publikum', true, 1.8); }
       else if (type === 'radar') { audio.sfx('radar'); const w = $('#flashW'); w.classList.remove('go'); void w.offsetWidth; w.classList.add('go'); flash('Geblitzt', `${Math.round(d.kmh)} km/h innerorts · erlaubt 50`, false, 2.6); }
     }
 
@@ -102,15 +102,15 @@ window.Ride = {
 
     // ---------- Karte ----------
     const mapC = $('#map'), mctx = mapC.getContext('2d');
-    const roadPaths = world.roads.map(r => { const pth = new Path2D(); r.pts.forEach((q, i) => i ? pth.lineTo(q.x, q.z) : pth.moveTo(q.x, q.z)); return { pth, w: r.w, pass: r.pass }; });
-    const L0 = window.RideTrack.LOT;
+    const roadPaths = world.roads.map(r => { const pth = new Path2D(); r.pts.forEach((q, i) => i ? pth.lineTo(q.x, q.z) : pth.moveTo(q.x, q.z)); return { pth, w: r.w, pass: r.pass || r.hell }; });
+    const L0 = world.map.id === 'pass' ? window.RideTrack.LOT : null;                          // Trainingsplatz gibt es nur auf dem Bergpass
     function drawMap() {
       const W = mapC.width, k = 0.36 * W / 180;
       mctx.setTransform(1, 0, 0, 1, 0, 0); mctx.clearRect(0, 0, W, W); mctx.translate(W / 2, W / 2 + W * 0.12);
       const al = S.psi - Math.PI / 2; mctx.rotate(al);
       const nl = $('.mapN'); nl.style.left = (90 + Math.sin(al) * 74) + 'px'; nl.style.top = (90 - Math.cos(al) * 74 - 9) + 'px';
       mctx.scale(k, k); mctx.translate(-S.x, -S.z); mctx.lineCap = 'round'; mctx.lineJoin = 'round';
-      mctx.fillStyle = 'rgba(226,242,255,.28)'; mctx.fillRect(L0.x0, L0.z0, L0.x1 - L0.x0, L0.z1 - L0.z0);
+      mctx.fillStyle = 'rgba(226,242,255,.28)'; if (L0) mctx.fillRect(L0.x0, L0.z0, L0.x1 - L0.x0, L0.z1 - L0.z0);
       roadPaths.forEach(r => { mctx.strokeStyle = r.pass ? 'rgba(226,242,255,.9)' : 'rgba(226,242,255,.45)'; mctx.lineWidth = r.w * 0.8 + 3 / k; mctx.stroke(r.pth); });
       mctx.fillStyle = '#7ddcff'; world.trk.jumps.forEach(j => { const q = world.trk.pts[j.i]; mctx.beginPath(); mctx.arc(q.x, q.z, 2.6 / k, 0, 7); mctx.fill(); });
       mctx.setTransform(1, 0, 0, 1, 0, 0); const cx = W / 2, cy = W / 2 + W * 0.12; if (shared()) friends.map(mctx, W, k, al);
@@ -259,12 +259,12 @@ window.Ride = {
     function flash(t, s, acc, dur = 2.2) { $('#msgT').textContent = t; $('#msgT').classList.toggle('acc', !!acc); $('#msgS').textContent = s || ''; $('#msg').classList.add('show'); st.msgT = dur; }
     function respawn(manual) {
       const q = world.nearestRoadPoint(S.x, S.z), P = q.r.pts; let psi = Math.atan2(-q.p.tz, q.p.tx); if (Math.cos(psi - S.psi) < 0) psi += Math.PI;
-      const i = clamp(q.i, 3, P.length - 4); place(P[i].x, P[i].z, psi); clips.clear();
+      const i = clamp(q.i, q.r.von || 3, q.r.bis || P.length - 4); place(P[i].x, P[i].z, psi); clips.clear();
       if (!manual) { S.v = 7; S.wR = S.wF = 7 / 0.306; }                    // rollend weiter, kein Neuanfang
       if (manual) flash('Weiter', '', false, 0.7);
     }
     // Pause-Menü
-    if (friends) { const a = document.querySelector('.prow[data-a="top"]'), b = a.cloneNode(true); b.dataset.a = 'mate'; b.querySelector('.t').textContent = 'Zum Mitfahrer'; b.querySelector('.v').textContent = ''; b.querySelector('.v').id = 'pMate'; a.after(b); }
+    if (friends) { const a = document.querySelector('.prow[data-a="cam"]').previousElementSibling, b = a.cloneNode(true); b.dataset.a = 'mate'; b.querySelector('.t').textContent = 'Zum Mitfahrer'; b.querySelector('.v').textContent = ''; b.querySelector('.v').id = 'pMate'; a.after(b); }
     const prows = [...document.querySelectorAll('.prow')]; let pf = 0;
     const setPF = i => { pf = (i + prows.length) % prows.length; prows.forEach((r, k) => r.classList.toggle('focus', k === pf)); };
     prows.forEach((r, i) => { r.addEventListener('mouseenter', () => setPF(i)); r.addEventListener('click', () => pauseAction(r.dataset.a)); });
@@ -272,8 +272,10 @@ window.Ride = {
     const go = (x, z, psi, t) => { if (friends) { const q = friends.grid({ x, z, heading: psi }); x = q.x; z = q.z; } place(x, z, psi); clips.clear(); togglePause(false); flash(t, '', false, 1.2); };
     function pauseAction(a) {
       const T = world.trk;
-      if (['resume', 'reset', 'lot', 'top'].includes(a)) goFull();
+      const ziel = world.map.ziele && world.map.ziele(world).find(z => z.a === a);                // Orte der gewählten Karte
+      if (ziel || ['resume', 'reset', 'lot', 'top'].includes(a)) goFull();
       if (a === 'resume') togglePause(false);
+      else if (ziel) go(ziel.x, ziel.z, ziel.psi, ziel.t);
       else if (a === 'clip') { if (clips.list.length) { st.clipPause = true; playClip(clips.list[0]); } }
       else if (a === 'reset') go(world.spawn.x, world.spawn.z, world.spawn.heading, 'Dorf');
       else if (a === 'lot') go(0, 540, -Math.PI / 2, 'Trainingsplatz');
@@ -320,8 +322,8 @@ window.Ride = {
     let fpShown = null; const showFP = on => { if (fpShown !== on) { rig.setFP(on); fpShown = on; } };
     // Blick in die Kurve: wohin läuft die Strasse in gut einer Sekunde?
     function lookAhead(s) {
-      const q = world.nearRoad(s.x, s.z, 1); if (!q || q.ri !== 0 || q.d > 9) return clamp(-s.yawRate * 0.3, -0.45, 0.45);
-      const P = world.trk.pts, dir = q.p.tx * Math.cos(s.psi) - q.p.tz * Math.sin(s.psi) >= 0 ? 1 : -1, t = P[clamp(q.pi + dir * Math.round(9 + Math.abs(s.v) * 0.85), 0, P.length - 1)];
+      const q = world.nearRoad(s.x, s.z, 1); if (!q || (q.ri !== 0 && !world.trk.netz) || q.d > 9) return clamp(-s.yawRate * 0.3, -0.45, 0.45);
+      const P = q.road.pts, dir = q.p.tx * Math.cos(s.psi) - q.p.tz * Math.sin(s.psi) >= 0 ? 1 : -1, t = P[clamp(q.pi + dir * Math.round(9 + Math.abs(s.v) * 0.85), 0, P.length - 1)];
       let d = Math.atan2(-(t.z - s.z), t.x - s.x) - (s.psi - s.beta * 0.4); d = Math.atan2(Math.sin(d), Math.cos(d)); return clamp(d * 0.72, -0.62, 0.62);
     }
     function springs(dt) { const k = 190, c = 15; [['y', 'vy'], ['p', 'vp'], ['r', 'vr']].forEach(([a, b]) => { kick[b] += (-kick[a] * k - kick[b] * c) * dt; kick[a] += kick[b] * dt; }); kick.y = clamp(kick.y, -0.16, 0.16); kick.z = Math.max(0, kick.z - dt * 1.4); }

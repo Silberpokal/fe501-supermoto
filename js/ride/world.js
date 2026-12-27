@@ -1,12 +1,13 @@
 /* =====================================================================
-   Fahrwelt: Dorf, Talgerade, Pass, Wald, Wiesen, Alpenkranz, Himmel
+   Weltmotor: baut aus einer Karte (js/maps.js) die ganze Fahrwelt
    ---------------------------------------------------------------------
-   Linie, Tunnel, Galerie und Strassenausstattung: track.js
-   Verkehr, Menschen, Tiere:                       life.js
+   Was wo steht, weiss die Karte:   karte-pass.js (mit track.js),
+                                    karte-wolfertswil.js
+   Verkehr, Menschen, Tiere:        life.js
    Fototexturen (CC0) und Bergdaten:               textures/ (QUELLEN.txt)
 
    Damit es flüssig bleibt:
-   - Gelände in 64 Kacheln mit drei Detailstufen
+   - Gelände in Kacheln (140 m) mit vier Detailstufen
    - alles Gebaute landet im Bausatz (B) und wird je Gebiet EIN Netz,
      alle Oberflächen teilen sich ein Material mit Textur-Stapel
    - Bäume: nah echte Zweige, fern Bilder, die beim Laden aus denselben
@@ -69,19 +70,21 @@
   }
 
   window.RideWorld = {
-    async build(THREE, A, progress = () => {}) {
-      const N = makeNoise(501), R = N.rnd, world = new THREE.Group();
+    tools: { clamp, sstep, lerp, tick, PI, makeNoise, loadImg, pixels, canvas2d },
+    async build(THREE, A, progress = () => {}, map = window.RideMaps.current()) {
+      const M = map.build, N = makeNoise(501), R = N.rnd, world = new THREE.Group();
       const rr = (a, b) => a + R() * (b - a), pick = a => a[Math.floor(R() * a.length)];
+      const K = { THREE, N, R, rr, pick, world, map, progress };                              // Werkbank: alles, was die Karte zum Bauen braucht
 
       // =================================================================
       // 0. BILDER UND GEMEINSAME WERTE
       // =================================================================
       progress(0.02, 'Fotos werden geladen');
-      const names = 'asphalt asphalt_n wiese wiese_n alp fels fels_n waldboden kies verputz verputz_n ziegel ziegel_n schiefer schiefer_n holz holz_n beton beton_n mauer mauer_n rinde tanne tanne_a laub laub_a gras gras_a busch busch_a himmel berge_n'.split(' ');
+      const names = 'asphalt asphalt_n wiese wiese_n alp fels fels_n waldboden kies verputz verputz_n ziegel ziegel_n schiefer schiefer_n holz holz_n beton beton_n mauer mauer_n rinde tanne tanne_a laub laub_a gras gras_a busch busch_a himmel'.split(' ').concat(M.bilder || []);
       const IMG = {}; let nLoaded = 0;
-      const bergeP = fetch('textures/berge_h.bin').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
+      const ladenP = M.laden ? M.laden() : null;
       await Promise.all(names.map(n => loadImg(n).then(i => { IMG[n] = i; progress(0.02 + 0.1 * ++nLoaded / names.length); })));
-      const bergeBuf = await bergeP, BH = bergeBuf && bergeBuf.byteLength === 2097152 ? new Uint16Array(bergeBuf) : null;
+      await ladenP;
       const tex = (name, o = {}) => { const t = new THREE.Texture(IMG[name] || name); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = o.an || 4; if (!o.raw) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
       const AVG = {}; ['asphalt', 'wiese', 'alp', 'fels', 'waldboden', 'kies'].forEach(n => { AVG[n] = new THREE.Vector3(...avgOf(IMG[n])); });
 
@@ -95,7 +98,7 @@
 
       // Sonne: passt zur Stelle im Himmelsfoto (48° hoch), Schatten fallen nach Nordosten
       const EL = 48 * PI / 180, sunDir = new THREE.Vector3(-0.742 * Math.cos(EL), Math.sin(EL), 0.670 * Math.cos(EL)).normalize();
-      const X0 = -560, Z0 = -470, CELL = 2.5, NX = 449, NZ = 449, SX = (NX - 1) * CELL, SZ = (NZ - 1) * CELL, X1 = X0 + SX, Z1 = Z0 + SZ;
+      const { x0: X0, z0: Z0, cell: CELL, nx: NX, nz: NZ } = M.area, SX = (NX - 1) * CELL, SZ = (NZ - 1) * CELL, X1 = X0 + SX, Z1 = Z0 + SZ;
       const U = { tNoise: { value: tNoise }, uB: { value: new THREE.Vector4(X0, Z0, 1 / SX, 1 / SZ) }, tM1: { value: null }, tM2: { value: null }, tH: { value: null }, uCam: { value: new THREE.Vector3() }, uT: { value: 0 }, uSunH: { value: new THREE.Vector2(sunDir.x, sunDir.z).normalize() } };
       const G_MAP = `
         uniform sampler2D tM1, tM2, tNoise; uniform vec4 uB; uniform vec3 uCam;
@@ -118,21 +121,7 @@
       // 1. STRASSENNETZ
       // =================================================================
       progress(0.13, 'Strassen werden vermessen');
-      const trk = window.RideTrack.layout(THREE), LOT = window.RideTrack.LOT, hTop = trk.top, roads = [];
-      roads.push({ name: 'Passstrasse', w: trk.w, pts: trk.pts, pass: true, kap: trk.kap });
-      const townDef = [
-        ['Hauptstrasse', 8.0, [[-215, 350], [-182, 366], [-128, 390], [-62, 404], [4, 406], [66, 402], [120, 408], [168, 430], [215, 452]]],
-        ['Bahnhofstrasse', 6.8, [[2, 406], [4, 436], [1, 470], [0, 502], [0, 534]]],
-        ['Kirchgasse', 6.2, [[-66, 403], [-70, 372], [-52, 346], [-10, 336], [34, 338], [62, 356], [68, 402]]],
-        ['Mühleweg', 6.2, [[-150, 380], [-154, 420], [-140, 462], [-104, 486], [-52, 492], [0, 490]]],
-        ['Sonnenrain', 6.2, [[2, 452], [44, 458], [92, 462], [132, 452], [150, 422]]]
-      ];
-      townDef.forEach(([name, w, L]) => {
-        const c = new THREE.CatmullRomCurve3(L.map(p => new THREE.Vector3(p[0], 0, p[1])), false, 'centripetal', 0.5); c.arcLengthDivisions = 800;
-        const n = Math.round(c.getLength()), pts = c.getSpacedPoints(n).map(p => ({ x: p.x, z: p.z, h: 0 })), kap = new Float32Array(pts.length);
-        for (let i = 4; i < pts.length - 4; i++) { const a = pts[i - 4], b = pts[i], e = pts[i + 4], ax = b.x - a.x, az = b.z - a.z, bx = e.x - b.x, bz = e.z - b.z; kap[i] = Math.atan2(ax * bz - az * bx, ax * bx + az * bz) / 4; }
-        roads.push({ name, w, pts, town: true, kap });
-      });
+      const { trk, roads } = M.strassen(K);
       roads.forEach(r => r.pts.forEach((p, i) => { const a = r.pts[Math.max(0, i - 1)], b = r.pts[Math.min(r.pts.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; p.tx = (b.x - a.x) / l; p.tz = (b.z - a.z) / l; }));
       // Raster-Index für schnelle Abfragen "nächster Strassenpunkt"
       const HC = 8, hash = new Map(), hkey = (ix, iz) => ix * 73856 + iz;
@@ -146,59 +135,18 @@
       };
       // Abstand eines Strassenpunkts zu allen ANDEREN Strassen (für Einmündungen)
       const otherRoad = (x, z, ri) => { let b = 1e9; const cx = Math.floor(x / HC), cz = Math.floor(z / HC); for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const a = hash.get(hkey(cx + i, cz + j)); if (a) for (let k = 0; k < a.length; k += 2) if (a[k] !== ri) { const r = roads[a[k]], p = r.pts[a[k + 1]]; b = Math.min(b, Math.hypot(p.x - x, p.z - z) - r.w / 2); } } return b; };
+      Object.assign(K, { X0, Z0, X1, Z1, SX, SZ, CELL, NX, NZ, U, noiseAt, sunDir, trk, roads, hash, hkey, HC, nearRoad, otherRoad });
       await tick();
 
       // =================================================================
       // 2. GELÄNDEHÖHEN
       // =================================================================
       progress(0.15, 'Gelände wird modelliert');
-      const BN = 1024, BS = 14336, BC = BS / BN;
-      const farH = (x, z) => {                                                              // Alpenkranz aus der Erosionsrechnung
-        if (!BH) { const r = Math.hypot(Math.max(Math.abs(x) - 560, 0), Math.max(Math.abs(z - 90) - 560, 0)); return sstep(40, 2600, r) * 1500 * N.ridge(x / 2600, z / 2600, 6); }
-        const fx = clamp((x + BS / 2) / BC - 0.5, 0, BN - 1.001), fz = clamp((z - 90 + BS / 2) / BC - 0.5, 0, BN - 1.001), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, o = j * BN + i;
-        return (lerp(lerp(BH[o], BH[o + 1], u), lerp(BH[o + BN], BH[o + BN + 1], u), v)) / 20 - 100;
-      };
+      const farH = M.ferne(K);
       const nF = new Float32Array(NX * NZ), hF = new Float32Array(NX * NZ), dF = new Float32Array(NX * NZ);
-      const CC = 10, CN = Math.ceil(SX / CC) + 1, cH = new Float32Array(CN * CN), cD = new Float32Array(CN * CN);
-      const dec = []; roads.forEach(r => { for (let i = 0; i < r.pts.length; i += 6) dec.push(r.pts[i].x, r.pts[i].z, r.pts[i].h); });
-      for (let j = 0; j < CN; j++) {
-        for (let i = 0; i < CN; i++) {
-          const x = X0 + i * CC, z = Z0 + j * CC; let sw = 0, sh = 0, dm = 1e9;
-          for (let k = 0; k < dec.length; k += 3) { const dx = dec[k] - x, dz = dec[k + 1] - z, d2 = dx * dx + dz * dz; if (d2 < dm) dm = d2; const w = 1 / ((d2 + 700) * (d2 + 700)); sw += w; sh += w * dec[k + 2]; }
-          cH[j * CN + i] = sh / sw; cD[j * CN + i] = Math.sqrt(dm);
-        }
-        if (j % 40 === 0) { progress(0.15 + 0.06 * j / CN); await tick(); }
-      }
-      const coarse = (a, x, z) => { const fx = clamp((x - X0) / CC, 0, CN - 1.001), fz = clamp((z - Z0) / CC, 0, CN - 1.001), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, o = j * CN + i; return (a[o] * (1 - u) + a[o + 1] * u) * (1 - v) + (a[o + CN] * (1 - u) + a[o + CN + 1] * u) * v; };
-      const townMask = (x, z) => 1 - sstep(0, 55, Math.max(-222 - x, x - 226, 0) + Math.max(332 - z, z - 612, 0));
-      // Weideland im Tal: flacher, sanfter
-      const valley = (x, z) => Math.max(sstep(330, 420, x), sstep(300, 380, z));
-      const portals = [[trk.tunnel.i0, 1], [trk.tunnel.i1, -1]].map(([i, s]) => { const p = trk.pts[i]; return { x: p.x, z: p.z, h: p.h, tx: p.tx * s, tz: p.tz * s }; });
-      const crestZ = x => -128 + 20 * Math.sin(x / 70) + 10 * Math.sin(x / 31);
-      for (let j = 0; j < NZ; j++) {
-        for (let i = 0; i < NX; i++) {
-          const x = X0 + i * CELL, z = Z0 + j * CELL, o = j * NX + i, dC = coarse(cD, x, z), q = dC < 34 ? nearRoad(x, z, 3) : null;
-          const d = q ? Math.min(q.d + Math.max(0, q.dist - q.d - 1.5), dC) : dC, va = valley(x, z), mt = 1 - va;
-          let h = coarse(cH, x, z);
-          // Felsgrat zwischen Nord- und Südflanke
-          const cz = crestZ(x), cr = Math.exp(-(((z - cz) / (z < cz ? 46 : 62)) ** 2)) * sstep(-268, -150, x) * (1 - sstep(215, 335, x));
-          h += cr * (52 + 66 * N.ridge(x / 235 + 7, z / 165 + 3, 5)) * sstep(14, 62, d);
-          h += mt * sstep(9, 60, d) * (N.ridge(x / 86, z / 86, 5) - 0.45) * 17;
-          h += N.fbm(x / 74, z / 74, 4) * lerp(5.5, 1.5, va) * sstep(8, 60, d) + N.fbm(x / 17, z / 17, 3) * lerp(0.9, 0.22, va) * sstep(5, 18, d);
-          h += trk.hill(x, z);
-          const e = Math.min(x - X0, X1 - x, z - Z0, Z1 - z); h = lerp(farH(x, z), h, sstep(0, x > 440 ? 90 : 190, e));   // Übergang in den Alpenkranz
-          for (const P of portals) { const s = (x - P.x) * P.tx + (z - P.z) * P.tz, l = Math.abs((x - P.x) * -P.tz + (z - P.z) * P.tx); if (s > -90 && s < 60 && l < 80) h = Math.min(h, P.h + 8 * clamp(1 + s / 45, 0.1, 1) + Math.max(0, s) * 0.95 + Math.max(0, l - 8) * 0.8 + Math.max(0, -s - 30) * 0.8); }
-          nF[o] = h;
-          if (q) {
-            const hw = q.road.w / 2, qd = q.dist > q.d + 1.5 ? q.dist : q.d, tn = q.ri === 0 && q.pi > trk.tunnel.i0 - 1 && q.pi < trk.tunnel.i1 + 1 ? 3.4 : 0;
-            h = qd < hw + 1.7 + tn ? q.h - 0.12 - (tn ? 0.25 : 0) - 0.05 * sstep(hw + 0.4, hw + 1.7, qd) : lerp(q.h - 0.17, h, sstep(hw + 1.7 + tn, hw + 17, qd));
-          }
-          const tm = townMask(x, z); if (tm > 0) h = lerp(h, q && q.dist < q.road.w / 2 + 3.2 ? -0.12 : N.fbm(x / 40, z / 40, 2) * 0.12 - 0.02, tm);
-          if (x > LOT.x0 - 4 && x < LOT.x1 + 4 && z > LOT.z0 - 4 && z < LOT.z1 + 4) h = -0.1;
-          hF[o] = h; dF[o] = d;
-        }
-        if (j % 60 === 0) { progress(0.21 + 0.1 * j / NZ); await tick(); }
-      }
+      const townMask = M.maske;
+      Object.assign(K, { farH, nF, hF, dF });
+      await M.hoehen(K);
       const sample = (F, x, z) => {                                                         // gleiche Dreiecksteilung wie das Netz (Diagonale a–d)
         const fx = clamp((x - X0) / CELL, 0, NX - 1.001), fz = clamp((z - Z0) / CELL, 0, NZ - 1.001), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, o = j * NX + i, a = F[o], b = F[o + 1], c = F[o + NX], d = F[o + NX + 1];
         return u > v ? a + (b - a) * u + (d - b) * v : a + (c - a) * v + (d - c) * u;
@@ -208,13 +156,14 @@
       for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const o = j * NX + i, l = hF[o - (i > 0 ? 1 : 0)], r = hF[o + (i < NX - 1 ? 1 : 0)], t = hF[o - (j > 0 ? NX : 0)], b = hF[o + (j < NZ - 1 ? NX : 0)], x = (l - r) / (2 * CELL), z = (t - b) / (2 * CELL), n = Math.hypot(x, 1, z); nrmF[o * 3] = x / n; nrmF[o * 3 + 1] = 1 / n; nrmF[o * 3 + 2] = z / n; }
       const nyAt = (x, z) => { const i = clamp(Math.round((x - X0) / CELL), 0, NX - 1), j = clamp(Math.round((z - Z0) / CELL), 0, NZ - 1); return nrmF[(j * NX + i) * 3 + 1]; };
       const dRoad = (x, z) => dF[clamp(Math.round((z - Z0) / CELL), 0, NZ - 1) * NX + clamp(Math.round((x - X0) / CELL), 0, NX - 1)];
+      Object.assign(K, { sample, terrainH, natH, nrmF, nyAt, dRoad, townMask });
       await tick();
 
       // =================================================================
       // 3. BAUSATZ: alles Gebaute wird hier gesammelt und je Gebiet ein Netz
       // =================================================================
       // Oberfläche -> [Bild im Stapel, Rauheit, Metall, Wiederholungen je Meter]
-      const KIND = { verputz: [0, 0.93, 0, 0.3], holz: [1, 0.82, 0, 0.5], ziegel: [2, 0.86, 0, 0.44], schiefer: [3, 0.72, 0, 0.2], beton: [4, 0.9, 0, 0.2], mauer: [5, 0.93, 0, 0.42], lack: [6, 0.45, 0, 1], stahl: [6, 0.42, 0.75, 1], gummi: [6, 0.95, 0, 1], glas: [6, 0.06, 0.1, 1], matt: [6, 0.92, 0, 1], fenster: [7, 0.6, 0, 1], schild: [8, 0.42, 0, 1], asphalt: [9, 0.93, 0, 0.35], rinde: [10, 0.95, 0, 0.7], fels: [11, 0.95, 0, 0.22] };
+      const KIND = { verputz: [0, 0.93, 0, 0.3], holz: [1, 0.82, 0, 0.5], ziegel: [2, 0.86, 0, 0.44], schiefer: [3, 0.72, 0, 0.2], beton: [4, 0.9, 0, 0.2], mauer: [5, 0.93, 0, 0.42], lack: [6, 0.45, 0, 1], stahl: [6, 0.42, 0.75, 1], gummi: [6, 0.95, 0, 1], glas: [6, 0.06, 0.1, 1], matt: [6, 0.92, 0, 1], fenster: [7, 0.6, 0, 1], schild: [8, 0.42, 0, 1], tafel: [12, 0.42, 0, 1], asphalt: [9, 0.93, 0, 0.35], rinde: [10, 0.95, 0, 0.7], fels: [11, 0.95, 0, 0.22] };
       const L = {}; Object.keys(KIND).forEach(k => { L[k] = k; });
       const cell = (x, y, w, h) => [x / 1024, 1 - (y + h) / 1024, (x + w) / 1024, 1 - y / 1024];
       const SIGN = { arrowR: cell(0, 0, 256, 256), arrowL: cell(256, 0, 256, 256), v50: cell(512, 0, 256, 256), v80: cell(768, 0, 256, 256), bends: cell(0, 256, 256, 256), tunnel: cell(256, 256, 256, 256), cross: cell(512, 256, 256, 256), wGravel: cell(768, 256, 128, 128), wWorks: cell(896, 256, 128, 128), wCow: cell(768, 384, 128, 128), wCurve: cell(896, 384, 128, 128), town: cell(0, 512, 512, 272), townEnd: cell(512, 512, 512, 272), pass: cell(0, 784, 480, 240), tunnelName: cell(480, 784, 544, 104), shop: [0, 1, 2, 3].map(k => cell(480 + (k % 2) * 272, 888 + (k >> 1) * 68, 272, 68)) };
@@ -246,10 +195,10 @@
           },
           cyl(x, y, z, r0, r1, h, n, o) { const sc = KIND[o.l][3]; for (let k = 0; k < n; k++) { const a = k / n * PI * 2, b = (k + 1) / n * PI * 2, m = (a + b) / 2; poly([[x + Math.cos(b) * r0, y, z + Math.sin(b) * r0], [x + Math.cos(a) * r0, y, z + Math.sin(a) * r0], [x + Math.cos(a) * r1, y + h, z + Math.sin(a) * r1], [x + Math.cos(b) * r1, y + h, z + Math.sin(b) * r1]], [[-b * r0 * sc, 0], [-a * r0 * sc, 0], [-a * r0 * sc, h * sc], [-b * r0 * sc, h * sc]], o, [Math.cos(m), (r0 - r1) / h, Math.sin(m)]); } if (r1 > 0.02) { const P = [], u = []; for (let k = n - 1; k >= 0; k--) { const a = k / n * PI * 2; P.push([x + Math.cos(a) * r1, y + h, z + Math.sin(a) * r1]); u.push([Math.cos(a) * r1 * sc, Math.sin(a) * r1 * sc]); } poly(P, u, o, [0, 1, 0]); } },
           post(x, y, z, h) { api.cyl(x, y, z, 0.032, 0.032, h, 6, { l: 'stahl', c: 0xa9afb4, fine: true }); },
-          sign(p, yaw, w, h, uv, shape) {                                                   // Tafel; yaw = Richtung, in die sie schaut
-            const nx = Math.cos(yaw), nz = -Math.sin(yaw), rx = nz, rz = -nx, ring = shape === 'round' ? 14 : 0, pts = ring ? Array.from({ length: ring }, (_, k) => [Math.cos(k / ring * 2 * PI) / 2, Math.sin(k / ring * 2 * PI) / 2]) : shape === 'tri' ? [[-0.5, -0.43], [0.5, -0.43], [0, 0.45]] : [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
+          sign(p, yaw, w, h, uv, shape, l = 'schild') {                                                   // Tafel; yaw = Richtung, in die sie schaut
+            const nx = Math.cos(yaw), nz = -Math.sin(yaw), rx = nz, rz = -nx, ring = shape === 'round' ? 14 : 0, pf = shape === 'armR' ? 1 : -1, sp = 0.5 - 0.5 * h / w, pts = ring ? Array.from({ length: ring }, (_, k) => [Math.cos(k / ring * 2 * PI) / 2, Math.sin(k / ring * 2 * PI) / 2]) : shape === 'armR' || shape === 'armL' ? [[-0.5, -0.5], [sp, -0.5], [0.5, 0], [sp, 0.5], [-0.5, 0.5]].map(q => [q[0] * pf, q[1]])[pf > 0 ? 'slice' : 'reverse']() : shape === 'tri' ? [[-0.5, -0.43], [0.5, -0.43], [0, 0.45]] : [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
             const at = (q, d) => [p[0] + rx * q[0] * w + nx * d, p[1] + q[1] * h, p[2] + rz * q[0] * w + nz * d], uvs = pts.map(q => [lerp(uv[0], uv[2], q[0] + 0.5), lerp(uv[1], uv[3], q[1] + 0.5)]);
-            poly(pts.map(q => at(q, 0.012)), uvs, { l: 'schild', fine: true }, [nx, 0, nz]); poly(pts.slice().reverse().map(q => at(q, -0.012)), null, { l: 'stahl', c: 0x8d9398, fine: true }, [-nx, 0, -nz]);
+            poly(pts.map(q => at(q, 0.012)), uvs, { l, fine: true }, [nx, 0, nz]); poly(pts.slice().reverse().map(q => at(q, -0.012)), null, { l: 'stahl', c: 0x8d9398, fine: true }, [-nx, 0, -nz]);
           },
           scale: l => KIND[l][3], chunks,
           finish(mat, depthMat) {
@@ -266,6 +215,7 @@
         };
         return api;
       })();
+      Object.assign(K, { B, L, KIND, SIGN, WIN });
 
       // =================================================================
       // 4. BÄUME: Zweigbilder, Nahmodelle, fotografierte Fernbilder
@@ -433,37 +383,9 @@
         // Stall: Steinsockel, dunkles Holz, grosses Tor
         stall(w, d) { const h = 4.4, wc = pick([0x9c7c60, 0x8a6e58, 0xb99a7c]); walls(w, d, -2.2, 1.5, 'mauer', 0xd9d3c8); walls(w, d, 1.5, h, 'holz', wc); const g = roofGable(w, d, h, 0.46, 0.95, 0.9, R() < 0.5 ? 'schiefer' : 'ziegel', pick(ROOFT), R() < 0.4 ? true : false); gables(w, d, h, g.rise, 'holz', wc, false); gables(w, d, h, g.rise, 'holz', wc, true); B.panel(w * 0.12, 0, d / 2 + 0.04, 0, 3.4, 3.4, WIN.torH, { l: 'fenster' }); rowWin(1, w, d, 0.7, fit(d - 2, 3), 0.8, 0.6, [WIN.chalet]); rowWin(3, w, d, 0.7, fit(d - 2, 3), 0.8, 0.6, [WIN.chalet]); return h + 2; }
       };
-      const free = (x, z, yaw, w, d, m) => { const c = Math.cos(yaw), s = Math.sin(yaw); for (const h of houses) if (Math.hypot(h.x - x, h.z - z) < h.r + Math.hypot(w, d) / 2 + 0.5) { // Trennachsen-Test
-          const ax = [[c, -s], [s, c], [Math.cos(h.yaw), -Math.sin(h.yaw)], [Math.sin(h.yaw), Math.cos(h.yaw)]], ext = (cc, ss, a, b, q) => Math.abs((cc * q[0] - ss * q[1]) * a) + Math.abs((ss * q[0] + cc * q[1]) * b); let sep = false; for (const q of ax) if (Math.abs((h.x - x) * q[0] + (h.z - z) * q[1]) > ext(c, s, w / 2, d / 2, q) + ext(Math.cos(h.yaw), Math.sin(h.yaw), h.w / 2, h.d / 2, q) + m) { sep = true; break; } if (!sep) return false; }
-        for (let i = -1; i <= 1; i += 0.25) for (const [u, v] of [[i * w / 2, d / 2], [i * w / 2, -d / 2], [w / 2, i * d / 2], [-w / 2, i * d / 2]]) { const px = x + u * c + v * s, pz = z - u * s + v * c, q = nearRoad(px, pz, 2); if (q && q.dist < q.road.w / 2 + 2.7) return false; if (px > LOT.x0 - 6 && px < LOT.x1 + 6 && pz > LOT.z0 - 5 && pz < LOT.z1 + 6) return false; if (px < X0 + 40 || px > X1 - 40 || pz > Z1 - 40) return false; } return true; };
       const putHouse = (type, x, z, yaw, w, d, y = 0) => { B.frame(x, y, z, yaw); const h = house[type](w, d); houses.push({ x, z, yaw, w, d, r: Math.hypot(w, d) / 2, h, type }); addCollider(x, z, yaw, type === 'heim' ? w + 7 : w, d); return h; };
-      // Kirche mit Zwiebelturm am Dorfplatz
-      { const x = 8, z = 366, yaw = PI; B.frame(x, 0, z, yaw); const w = 12, d = 23, h = 8.6, c = 0xf3efe6; walls(w, d, -0.5, h, 'verputz', c); const g = roofGable(w, d, h, 0.82, 0.55, 0.35, 'ziegel', 0xf2ddcc, false); gables(w, d, h, g.rise, 'verputz', c, false); [1, 3].forEach(s => { for (let k = 0; k < 4; k++) { const q = onWall(s, w, d, -7.6 + k * 5, 0.03); B.panel(q[0], 2.6, q[1], q[2], 1.15, 3.9, WIN.türG, { l: 'fenster' }); } }); door(0, w, d, 0, WIN.torH, 2.2, 3.2);
-        B.frame(x + 8.6, 0, z + 6.5, yaw); const t = 5.4, H = 24; walls(t, t, -0.5, H, 'verputz', c); B.box(0, 0.5, 0, t + 0.2, 1.4, t + 0.2, 0, { l: 'mauer', c: 0xd9d3c8 }); [8, 16, H].forEach(y => B.box(0, y, 0, t + 0.4, 0.3, t + 0.4, 0, { l: 'beton', c: 0xdcd5c8 })); for (let s = 0; s < 4; s++) { const q = onWall(s, t, t, 0, 0.06); B.panel(q[0], 17.2, q[1], q[2], 2.6, 2.6, WIN.uhr, { l: 'fenster' }); B.panel(q[0], 21, q[1], q[2], 1.5, 2.3, WIN.torH, { l: 'fenster', c: 0x8a7a6a }); }
-        const pr = [[3.0, 0], [2.9, 0.9], [3.15, 2.0], [2.6, 3.4], [1.3, 4.6], [0.85, 5.6], [1.15, 6.3], [0.75, 7.2], [0.16, 8.6], [0.07, 11]]; for (let k = 1; k < pr.length; k++) B.cyl(0, H + 0.15 + pr[k - 1][1], 0, pr[k - 1][0], pr[k][0], pr[k][1] - pr[k - 1][1], 12, { l: 'stahl', c: 0x51705f, cast: true });
-        houses.push({ x, z, yaw, w, d, r: 14, h: 14, type: 'kirche' }, { x: x + 8.6, z: z + 6.5, yaw, w: t, d: t, r: 4, h: 30, type: 'turm' }); addCollider(x, z, yaw, w, d); addCollider(x + 8.6, z + 6.5, yaw, t, t); }
-      // Dorfplatz mit Brunnen (südlich der Hauptstrasse)
-      const plaza = { x: 30, z: 424 }; houses.push({ x: plaza.x, z: plaza.z, yaw: 0, w: 30, d: 21, r: 18, h: 0, type: 'platz' });
-      { B.at(plaza.x, plaza.z); const st = { l: 'mauer', c: 0xdad6cd, cast: true }; B.box(plaza.x, 0.35, plaza.z - 1.25, 3.4, 0.8, 0.3, 0, st); B.box(plaza.x, 0.35, plaza.z + 1.25, 3.4, 0.8, 0.3, 0, st); B.box(plaza.x - 1.6, 0.35, plaza.z, 0.3, 0.8, 2.3, 0, st); B.box(plaza.x + 1.6, 0.35, plaza.z, 0.3, 0.8, 2.3, 0, st); B.box(plaza.x, 0.55, plaza.z, 3, 0.06, 2.4, 0, { l: 'glas', c: 0x32454a }); B.box(plaza.x, 1.3, plaza.z - 1.3, 0.5, 2.4, 0.5, 0, st); B.box(plaza.x, 2.6, plaza.z - 1.3, 0.75, 0.2, 0.75, 0, { l: 'beton', c: 0xcfcabd }); addCollider(plaza.x, plaza.z, 0, 3.6, 2.9);
-        [[-9, 4], [-9, -3], [9, 5]].forEach(([dx, dz]) => { const x = plaza.x + dx, z = plaza.z + dz; B.box(x, 0.48, z, 1.8, 0.07, 0.42, PI / 2, { l: 'holz', c: 0xd8bd9c, fine: true, bottom: true }); [-0.7, 0.7].forEach(k => B.box(x, 0.23, z + k, 0.08, 0.46, 0.38, PI / 2, { l: 'stahl', c: 0x3c4043, fine: true })); }); }
-      // Häuserzeilen: jede Strasse, beide Seiten
-      roads.forEach((r, ri) => {
-        if (!r.town) return; const main = ri === 1;
-        [1, -1].forEach(sg => {
-          for (let s = 11; s < r.pts.length - 9;) {
-            const type = main ? (R() < 0.68 ? 'stadt' : 'chalet') : pick(['chalet', 'chalet', 'heim', 'stadt', 'heim']), blk = !main && R() < 0.1, ty = blk ? 'block' : type;
-            const w = ty === 'block' ? 20 : ty === 'stadt' ? rr(10.5, 16) : ty === 'chalet' ? rr(9.5, 13) : rr(9, 11), d = ty === 'block' ? 11 : rr(9, 12), i = Math.min(r.pts.length - 1, Math.round(s + w / 2)), p = r.pts[i], back = r.w / 2 + 2.35 + (main ? rr(0.5, 1.6) : rr(3, 6)) + (ty === 'chalet' ? 1 : 0) + (ty === 'block' ? 2 : 0), nx = p.tz * sg, nz = -p.tx * sg;   // nx,nz: vom Haus zur Strasse
-            const x = p.x - nx * (back + d / 2), z = p.z - nz * (back + d / 2), yaw = Math.atan2(nx, nz) + (main ? 0 : rr(-0.05, 0.05)), ew = ty === 'heim' ? w + 7.5 : w + (ty === 'chalet' ? 1.6 : 0.6), ed = d + (ty === 'chalet' ? 2.4 : 0.6);
-            if (townMask(x, z) > 0.97 && free(x, z, yaw, ew, ed, main ? 1.4 : 3)) { putHouse(ty, x, z, yaw, w, d); yards.push({ x: p.x - nx * (r.w / 2 + 2), z: p.z - nz * (r.w / 2 + 2), x2: x + nx * d / 2, z2: z + nz * d / 2, w: main ? w : 3.4 }); s += w + (main ? rr(1.6, 5) : rr(6, 12)); } else s += 3;
-          }
-        });
-      });
-      // Höfe und Ställe draussen, Berghaus an der Passhöhe
-      const outside = [['chalet', 396, 262, 1.2], ['stall', 384, 292, 1.35], ['stall', 492, 150, -1.6], ['chalet', 497, 122, -1.4], ['stall', 498, -78, -1.7], ['stall', 404, 28, 1.5], ['chalet', -86, 214, 0.3], ['stall', -112, 226, 0.4], ['stall', 96, 196, -0.2], ['chalet', 128, 236, 0.1], ['stall', -262, 208, 2.0], ['heim', 300, 540, 2.6], ['chalet', 262, 520, 3.0], ['stall', 356, 536, 3.3]];
-      outside.forEach(([ty, x, z, yaw]) => { const w = ty === 'stall' ? rr(9, 12) : rr(9.5, 12), d = rr(9, 12); if (nyAt(x, z) < 0.86 || !free(x, z, yaw, w + 3, d + 3, 2)) return; putHouse(ty, x, z, yaw, w, d, terrainH(x, z) + 0.25); });
-      { const i = trk.near(-262, -90), p = trk.pts[i], nx = p.tz, nz = -p.tx, sg = -1, x = p.x - nx * 24 * sg, z = p.z - nz * 24 * sg; const y = p.h + 0.05; B.frame(x, y, z, Math.atan2(nx * sg, nz * sg)); house.chalet(17, 12.5); houses.push({ x, z, yaw: Math.atan2(nx * sg, nz * sg), w: 17, d: 12.5, r: 12, h: 11, type: 'berghaus' }); addCollider(x, z, Math.atan2(nx * sg, nz * sg), 17, 12.5); parking.push({ x: p.x - nx * 10.5 * sg, z: p.z - nz * 10.5 * sg, r: 17, y });
-        // Gelände unter Berghaus und Parkplatz einebnen
-        for (let j = 0; j < NZ; j++) for (let k = 0; k < NX; k++) { const X = X0 + k * CELL, Z = Z0 + j * CELL, D = Math.hypot(X - (p.x - nx * 15 * sg), Z - (p.z - nz * 15 * sg)); if (D < 44) { const o = j * NX + k, t = 1 - sstep(20, 44, D); if (dF[o] > trk.w / 2 + 3.8) hF[o] = lerp(hF[o], y - 0.15, t); } } }
+      Object.assign(K, { colliders, houses, yards, parking, decals, addCollider, inCollider, PLASTER, SHUT, ROOFT, DARKW, onWall, walls, roofGable, gables, roofHip, chimney, window_, rowWin, fit, balcony, door, house, putHouse });
+      M.bauen(K);
       progress(0.5, 'Gelände bekommt Farbe'); await tick();
 
       // =================================================================
@@ -472,25 +394,14 @@
       const veg = [], vegHash = new Map(), treeHash = new Map();                            // x, y, z, Grösse, Drehung, Typ, Farbton, Zufall
       const addVeg = (x, z, s, ty, tint = R()) => { const k = veg.length / 8; veg.push(x, terrainH(x, z) - 0.15, z, s, R() * PI * 2, ty, tint, R()); const kk = hkey(Math.floor(x / 16), Math.floor(z / 16)); let a = vegHash.get(kk); if (!a) vegHash.set(kk, a = []); a.push(k); if (ty !== 5) { const k2 = hkey(Math.floor(x / 10), Math.floor(z / 10)); let b = treeHash.get(k2); if (!b) treeHash.set(k2, b = []); b.push(x, z, (ty < 2 ? 0.24 : 0.28) * s); } };
       const houseFree = (x, z, m) => { for (const h of houses) if ((h.x - x) ** 2 + (h.z - z) ** 2 < (h.r + m) ** 2) return false; for (const p of parking) if ((p.x - x) ** 2 + (p.z - z) ** 2 < p.r * p.r) return false; return true; };
-      const forest = (x, z) => { const f = N.fbm(x / 105 + 3, z / 105, 3) * 0.5 + 0.5, va = valley(x, z); return clamp((f - lerp(0.33, 0.68, va)) * 5, 0, 1); };
-      for (let k = 0; k < 46000 && veg.length < 7200 * 8; k++) {
-        const x = X0 + 6 + R() * (SX - 12), z = Z0 + 6 + R() * (SZ - 12), d = dRoad(x, z); if (d < 11 || townMask(x, z) > 0.02) continue;
-        const h = terrainH(x, z), ny = nyAt(x, z); if (ny < 0.66) continue; const f = forest(x, z); if (R() > f * (1 - 0.75 * sstep(120, 165, h))) continue; if (!houseFree(x, z, 6)) continue;
-        const edge = f < 0.8; addVeg(x, z, rr(0.72, 1.28), edge && R() < 0.35 && h < 90 ? pick([2, 3]) : pick([0, 0, 1])); if (edge && R() < 0.4) addVeg(x + rr(-3, 3), z + rr(-3, 3), rr(0.8, 1.5), 5);
-      }
-      // Einzelbäume auf Wiesen, Obstbäume, Allee an der Geraden, Gärten im Dorf
-      for (let k = 0; k < 420; k++) { const x = X0 + 20 + R() * (SX - 40), z = Z0 + 20 + R() * (SZ - 40), d = dRoad(x, z); if (d < 13 || townMask(x, z) > 0.02 || nyAt(x, z) < 0.84 || terrainH(x, z) > 105 || !houseFree(x, z, 7)) continue; addVeg(x, z, rr(0.6, 1.1), pick([2, 3])); if (R() < 0.5) addVeg(x + rr(-4, 4), z + rr(-4, 4), rr(0.8, 1.6), 5); }
-      trk.pts.forEach((p, i) => { if (p.x < 444 || p.z > 330 || p.z < -170 || i % 26) return; const x = p.x + p.tz * 14.5, z = p.z - p.tx * 14.5; if (houseFree(x, z, 5)) addVeg(x, z, rr(0.85, 1.08), 3, 0.35 + R() * 0.2); });
-      for (let k = 0; k < 900; k++) { const x = -225 + R() * 455, z = 332 + R() * 185, q = nearRoad(x, z, 2); if (q && q.dist < q.road.w / 2 + 3.6 || !houseFree(x, z, 1.5) || (x > LOT.x0 - 7 && x < LOT.x1 + 7 && z > LOT.z0 - 8)) continue; const u = R(); if (u < 0.16) addVeg(x, z, rr(0.45, 0.85), pick([2, 3])); else if (u < 0.2) addVeg(x, z, rr(0.4, 0.7), 1); else if (u < 0.62) addVeg(x, z, rr(0.7, 1.25), 5); }
-      // Felsblöcke an steilen Hängen
-      { const ico = new THREE.IcosahedronGeometry(1, 1), P = ico.attributes.position; let n = 0; for (let k = 0; k < 9000 && n < 330; k++) { const x = X0 + 30 + R() * (SX - 60), z = Z0 + 30 + R() * (SZ - 60), d = dRoad(x, z), ny = nyAt(x, z); if (d < 9.5 || ny > 0.86 || townMask(x, z) > 0) continue; n++; const s = Math.pow(R(), 2) * 2.4 + 0.5, y = terrainH(x, z), sd = R() * 50, sy = rr(0.55, 0.85), off = (a, b, c) => 1 + 0.34 * N.n2(a * 1.3 + sd, b * 1.3 + c); B.frame(x, y + s * 0.12, z, R() * 6.3); const c = pick([0xf4efe6, 0xe0dbd2, 0xffffff]);
-          for (let t = 0; t < P.count; t += 3) { const q = [0, 1, 2].map(j => { const a = P.getX(t + j), b = P.getY(t + j), e = P.getZ(t + j), f = off(a, b, e) * s; return [a * f, b * f * sy, e * f]; }); if (q[0][1] + q[1][1] + q[2][1] < -s * 0.9) continue; B.poly(q, q.map(v => [(v[0] + v[2]) * 0.3 + sd, (v[1] + v[2] * 0.5) * 0.3]), { l: 'fels', c, cast: true }); } if (s > 1.2) addCollider(x, z, 0, s * 1.3, s * 1.3); } }
+      Object.assign(K, { veg, vegHash, treeHash, addVeg, houseFree });
+      M.pflanzen(K);
 
       // =================================================================
       // 7. KARTEN: Schatten, Kies, Grashöhe, Waldboden, Wiesenfarbe
       // =================================================================
-      const MS = 2048, M2 = 1024, k1 = MS / SX, k2 = M2 / SX, shH = v => [-sunDir.x / sunDir.y * v, -sunDir.z / sunDir.y * v];
-      const layer = (sz, bg, draw) => { const c = document.createElement('canvas'); c.width = c.height = sz; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = bg; g.fillRect(0, 0, sz, sz); g.setTransform(sz / SX, 0, 0, sz / SX, -X0 * sz / SX, -Z0 * sz / SX); draw(g); return g.getImageData(0, 0, sz, sz).data; };
+      const MS = M.kartePx || 2048, M2 = MS / 2, hoch = s => Math.round(s * SZ / SX), MSZ = hoch(MS), M2Z = hoch(M2), k1 = MS / SX, k2 = M2 / SX, shH = v => [-sunDir.x / sunDir.y * v, -sunDir.z / sunDir.y * v];
+      const layer = (sz, bg, draw) => { const c = document.createElement('canvas'); c.width = sz; c.height = hoch(sz); const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = bg; g.fillRect(0, 0, sz, hoch(sz)); g.setTransform(sz / SX, 0, 0, sz / SX, -X0 * sz / SX, -Z0 * sz / SX); draw(g); return g.getImageData(0, 0, sz, hoch(sz)).data; };
       const path = (g, r) => { g.beginPath(); r.pts.forEach((p, i) => i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z)); };
       const rect = (g, h, m = 0) => { const c = Math.cos(h.yaw), s = Math.sin(h.yaw), a = h.w / 2 + m, b = h.d / 2 + m; return [[-a, -b], [a, -b], [a, b], [-a, b]].map(([u, v]) => [h.x + u * c + v * s, h.z - u * s + v * c]); };
       const fillP = (g, P) => { g.beginPath(); P.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); g.fill(); };
@@ -499,21 +410,16 @@
         g.fillStyle = 'rgba(0,0,0,.93)'; houses.forEach(h => { if (h.h < 1) return; const a = rect(g, h, 0.4), o = shH(h.h), cx = h.x + o[0], cz = h.z + o[1]; fillP(g, hull(a.concat(a.map(q => [cx + (q[0] - h.x) * 0.72, cz + (q[1] - h.z) * 0.72])))); });
         for (let k = 0; k < veg.length; k += 8) { const ty = veg[k + 5], s = veg[k + 3], x = veg[k], z = veg[k + 2]; if (ty < 2) { const o = shH(17 * s), l = Math.hypot(o[0], o[1]), nx = -o[1] / l * 3 * s, nz = o[0] / l * 3 * s; g.fillStyle = 'rgba(0,0,0,.72)'; fillP(g, [[x + nx, z + nz], [x + o[0], z + o[1]], [x - nx, z - nz], [x - o[0] * 0.1, z - o[1] * 0.1]]); } else if (ty < 4) { const o = shH(6.6 * s); g.fillStyle = 'rgba(0,0,0,.72)'; g.beginPath(); g.ellipse(x + o[0], z + o[1], 5.6 * s, 4.1 * s, Math.atan2(o[1], o[0]), 0, 7); g.fill(); } }
       });
-      const gravelL = layer(MS, '#000', g => { g.lineJoin = g.lineCap = 'round'; roads.forEach(r => { if (r.town) return; g.strokeStyle = '#fff'; g.lineWidth = r.w + 2.0; path(g, r); g.stroke(); }); g.lineCap = 'butt'; g.strokeStyle = '#000'; g.lineWidth = 16; path(g, { pts: trk.pts.slice(trk.tunnel.i0, trk.tunnel.i1 + 1) }); g.stroke(); g.lineCap = 'round'; g.fillStyle = '#fff'; parking.forEach(p => { g.beginPath(); g.arc(p.x, p.z, p.r, 0, 7); g.fill(); }); g.lineCap = 'butt'; yards.forEach(y => { g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = y.w; g.beginPath(); g.moveTo(y.x, y.z); g.lineTo(y.x2, y.z2); g.stroke(); }); g.fillStyle = '#fff'; houses.forEach(h => fillP(g, rect(g, h, h.type === 'platz' ? 0 : 0.7))); g.fillRect(LOT.x0 - 3, LOT.z0 - 3, LOT.x1 - LOT.x0 + 6, LOT.z1 - LOT.z0 + 6); });
-      const grassL = layer(MS, 'rgb(120,120,120)', g => {
-        g.fillStyle = 'rgb(46,46,46)'; g.fillRect(-228, 330, 458, 200); g.lineJoin = 'round'; const pass = roads[0];                    // gemähter Dorfrasen
-        g.strokeStyle = 'rgb(215,215,215)'; g.lineWidth = pass.w + 8.4; path(g, pass); g.stroke(); roads.forEach(r => { g.strokeStyle = '#000'; g.lineWidth = r.w + (r.town ? 5.2 : 2.5); path(g, r); g.stroke(); }); g.lineCap = 'butt'; g.strokeStyle = '#000'; g.lineWidth = 17; path(g, { pts: trk.pts.slice(trk.tunnel.i0, trk.tunnel.i1 + 1) }); g.stroke(); g.fillStyle = '#000'; houses.forEach(h => fillP(g, rect(g, h, 0.8))); parking.forEach(p => { g.beginPath(); g.arc(p.x, p.z, p.r, 0, 7); g.fill(); }); yards.forEach(y => { g.strokeStyle = '#000'; g.lineWidth = y.w; g.beginPath(); g.moveTo(y.x, y.z); g.lineTo(y.x2, y.z2); g.stroke(); }); g.fillRect(LOT.x0 - 3.5, LOT.z0 - 3.5, LOT.x1 - LOT.x0 + 7, LOT.z1 - LOT.z0 + 7);
-      });
+      Object.assign(K, { path, rect, fillP });
+      const PNT = M.malen(K), gravelL = layer(MS, '#000', PNT.gravel), grassL = layer(MS, 'rgb(120,120,120)', PNT.grass);
       const forestL = layer(M2, '#000', g => { for (let k = 0; k < veg.length; k += 8) { const ty = veg[k + 5], s = veg[k + 3]; if (ty > 4) continue; const x = veg[k], z = veg[k + 2], r = (ty < 2 ? 6.2 : 5) * s, q = g.createRadialGradient(x, z, 0, x, z, r); q.addColorStop(0, 'rgba(255,255,255,.75)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(x - r, z - r, r * 2, r * 2); } });
-      // Parzellen: gemähte Streifen, dunkle und helle Wiesen
-      const fields = []; [[398, 170, 60, 150, 0.02], [398, 20, 62, 120, 0], [400, -110, 58, 110, 0.05], [505, 230, 86, 130, 0.03], [505, 60, 84, 150, -0.02], [506, -110, 84, 150, 0], [300, 400, 120, 86, 0.2], [330, 560, 170, 110, -0.05], [150, 575, 130, 80, 0], [-170, 575, 170, 90, 0.05], [500, 420, 90, 190, 0.02], [470, 580, 130, 110, 0], [-360, 420, 170, 120, 0.3], [-400, 560, 200, 110, 0.1], [10, 230, 130, 90, -0.1], [-170, 270, 110, 80, 0.25]].forEach(([x, z, w, h, a]) => fields.push({ x, z, w, d: h, yaw: a, v: rr(0.3, 0.72), stripe: R() < 0.6 }));
-      const toneL = layer(M2, 'rgb(128,128,128)', g => { fields.forEach(f => { const v = Math.round(f.v * 255), P = rect(g, f); g.fillStyle = `rgb(${v},${v},${v})`; fillP(g, P); if (f.stripe) { g.save(); g.beginPath(); P.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.clip(); g.translate(f.x, f.z); g.rotate(-f.yaw); g.fillStyle = 'rgba(255,255,255,.13)'; for (let x = -f.w / 2; x < f.w / 2; x += 6.4) g.fillRect(x, -f.d / 2, 3.2, f.d); g.restore(); } }); });
+      const toneL = layer(M2, 'rgb(128,128,128)', PNT.tone);
       // Selbstschatten des Geländes: Strahl zur Sonne
       const visT = new Uint8Array(NX * NZ); { const sx = sunDir.x / sunDir.y, sz = sunDir.z / sunDir.y; for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const o = j * NX + i; let v = 1, h = hF[o] + 0.6; for (let t = 5; t < 95; t += t < 25 ? 4 : 9) { const x = X0 + i * CELL + sx * t, z = Z0 + j * CELL + sz * t; if (x < X0 || z < Z0 || x > X1 || z > Z1) break; const c = (h + t - hF[Math.round((z - Z0) / CELL) * NX + Math.round((x - X0) / CELL)]) / (0.6 + t * 0.09); if (c < v) { v = c; if (v <= 0) { v = 0; break; } } } visT[o] = v * 255; } }
-      const m1 = new Uint8Array(MS * MS * 4), m2 = new Uint8Array(M2 * M2 * 4);
-      for (let y = 0; y < MS; y++) for (let x = 0; x < MS; x++) { const o = (y * MS + x) * 4, fx = Math.min(NX - 1.001, (x + 0.5) / MS * (NX - 1)), fz = Math.min(NZ - 1.001, (y + 0.5) / MS * (NZ - 1)), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, q = j * NX + i, t = lerp(lerp(visT[q], visT[q + 1], u), lerp(visT[q + NX], visT[q + NX + 1], u), v); m1[o] = t * shadowL[o] / 255; m1[o + 1] = t; m1[o + 2] = gravelL[o]; m1[o + 3] = grassL[o]; }
-      for (let y = 0; y < M2; y++) for (let x = 0; x < M2; x++) { const o = (y * M2 + x) * 4, X = X0 + (x + 0.5) / k2, Z = Z0 + (y + 0.5) / k2, h = hF[Math.min(NZ - 1, Math.round((Z - Z0) / CELL)) * NX + Math.min(NX - 1, Math.round((X - X0) / CELL))]; m2[o] = forestL[o]; m2[o + 1] = clamp(sstep(35, 150, h) * 0.75 + noiseAt(X / 260, Z / 260, 0) * 0.35 - 0.12, 0, 1) * 255; m2[o + 2] = toneL[o]; m2[o + 3] = 255; }
-      const mapTex = (d, s) => { const t = new THREE.DataTexture(d, s, s); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true; return t; };
+      const m1 = new Uint8Array(MS * MSZ * 4), m2 = new Uint8Array(M2 * M2Z * 4);
+      for (let y = 0; y < MSZ; y++) for (let x = 0; x < MS; x++) { const o = (y * MS + x) * 4, fx = Math.min(NX - 1.001, (x + 0.5) / MS * (NX - 1)), fz = Math.min(NZ - 1.001, (y + 0.5) / MSZ * (NZ - 1)), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, q = j * NX + i, t = lerp(lerp(visT[q], visT[q + 1], u), lerp(visT[q + NX], visT[q + NX + 1], u), v); m1[o] = t * shadowL[o] / 255; m1[o + 1] = t; m1[o + 2] = gravelL[o]; m1[o + 3] = grassL[o]; }
+      for (let y = 0; y < M2Z; y++) for (let x = 0; x < M2; x++) { const o = (y * M2 + x) * 4, X = X0 + (x + 0.5) / k2, Z = Z0 + (y + 0.5) / k2, h = hF[Math.min(NZ - 1, Math.round((Z - Z0) / CELL)) * NX + Math.min(NX - 1, Math.round((X - X0) / CELL))]; m2[o] = forestL[o]; m2[o + 1] = clamp(M.alm(h, X, Z) + noiseAt(X / 260, Z / 260, 0) * 0.35 - 0.12, 0, 1) * 255; m2[o + 2] = toneL[o]; m2[o + 3] = 255; }
+      const mapTex = (d, s) => { const t = new THREE.DataTexture(d, s, hoch(s)); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true; return t; };
       U.tM1.value = mapTex(m1, MS); U.tM2.value = mapTex(m2, M2);
       { const t = new THREE.DataTexture(hF, NX, NZ, THREE.RedFormat, THREE.FloatType); t.needsUpdate = true; U.tH.value = t; }
       progress(0.6, 'Gelände bekommt Farbe'); await tick();
@@ -522,7 +428,8 @@
       // 8. GELÄNDE-MATERIAL UND KACHELN
       // =================================================================
       const tWiese = tex('wiese', { an: 8 }), tWieseN = tex('wiese_n', { raw: true }), tFels = tex('fels'), tFelsN = tex('fels_n', { raw: true }), tWald = tex('waldboden'), tKies = tex('kies', { an: 8 }), tAlp = tex('alp');
-      const landU = { tWiese: { value: tWiese }, tWieseN: { value: tWieseN }, tFels: { value: tFels }, tFelsN: { value: tFelsN }, tWald: { value: tWald }, tKies: { value: tKies }, tAlp: { value: tAlp }, aWiese: { value: AVG.wiese }, aFels: { value: AVG.fels }, aWald: { value: AVG.waldboden }, aKies: { value: AVG.kies }, aAlp: { value: AVG.alp } };
+      const FE = M.fels || ['0.24, 0.40', '0.8'];                                           // ab welcher Neigung Fels durchkommt
+  const landU = { tWiese: { value: tWiese }, tWieseN: { value: tWieseN }, tFels: { value: tFels }, tFelsN: { value: tFelsN }, tWald: { value: tWald }, tKies: { value: tKies }, tAlp: { value: tAlp }, aWiese: { value: AVG.wiese }, aFels: { value: AVG.fels }, aWald: { value: AVG.waldboden }, aKies: { value: AVG.kies }, aAlp: { value: AVG.alp } };
       const LAND = `
         uniform sampler2D tWiese, tWieseN, tFels, tFelsN, tWald, tKies, tAlp; uniform vec3 aWiese, aFels, aWald, aKies, aAlp; varying vec3 vWP, vWN;
         ${G_MAP}${G_GREEN}
@@ -543,7 +450,7 @@
           diffuseColor.rgb = gr; vec2 nm = (texture2D(tWieseN, wp / 2.3).xy * 2.0 - 1.0) * 0.55 * nearF;
           float fo = smoothstep(0.22, 0.75, m2.r + (n2.g - 0.5) * 0.4); if (fo > 0.0) { vec3 w = texture2D(tWald, wp / 3.7).rgb; diffuseColor.rgb = mix(diffuseColor.rgb, lum3(w, aWald, 0.7) * vec3(0.062, 0.060, 0.034), fo * 0.92); }
           float ki = smoothstep(0.35, 0.62, m1.b + (n3.g - 0.5) * 0.45 * step(0.02, m1.b)); if (ki > 0.0) { vec3 k = texture2D(tKies, wp / 1.7).rgb; diffuseColor.rgb = mix(diffuseColor.rgb, k / aKies * mix(vec3(0.17, 0.155, 0.13), vec3(0.25, 0.235, 0.205), n2.g), ki); nm *= 1.0 - ki; }
-          float ro = smoothstep(0.24, 0.40, steep + (n2.g - 0.5) * 0.16 + (n3.g - 0.5) * 0.08); ro = max(ro, smoothstep(0.76, 0.9, n2.a) * smoothstep(0.12, 0.2, steep) * 0.8); ro *= 1.0 - ki;
+          float ro = smoothstep(${FE[0]}, steep + (n2.g - 0.5) * 0.16 + (n3.g - 0.5) * 0.08); ro = max(ro, smoothstep(0.76, 0.9, n2.a) * smoothstep(0.12, 0.2, steep) * ${FE[1]}); ro *= 1.0 - ki;
           if (ro > 0.0) { vec2 rn; vec3 r = felsCol(vWP, N0, n1, dist, rn); diffuseColor.rgb = mix(diffuseColor.rgb, r, ro); vec3 tg = abs(N0.x) > abs(N0.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0); gN = normalize(N0 + (tg * rn.x + vec3(0.0, 1.0, 0.0) * rn.y) * ro * 0.95); }
           gN = normalize(gN + vec3(nm.x, 0.0, -nm.y) * (1.0 - ro));`);
         rep(sh, 'fragmentShader', '#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.0)).xyz);');
@@ -551,14 +458,14 @@
       }, 'land');
       let camRef = null;
       const tiles = [];
-      { const T = 56, nT = 8, base = NX * NZ, sk = new Int32Array(NX * NZ).fill(-1), pos = [], nor = []; let nx = base;
+      { const T = 56, nT = (NX - 1) / T, nTZ = (NZ - 1) / T, base = NX * NZ, sk = new Int32Array(NX * NZ).fill(-1), pos = [], nor = []; let nx = base;
         const P = new Float32Array(NX * NZ * 3); for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const o = j * NX + i; P[o * 3] = X0 + i * CELL; P[o * 3 + 1] = hF[o]; P[o * 3 + 2] = Z0 + j * CELL; }
         for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) if (i % T === 0 || j % T === 0) { const o = j * NX + i, ed = i === 0 || j === 0 || i === NX - 1 || j === NZ - 1; sk[o] = nx++; pos.push(P[o * 3], P[o * 3 + 1] - (ed ? 26 : 3), P[o * 3 + 2]); nor.push(nrmF[o * 3], nrmF[o * 3 + 1], nrmF[o * 3 + 2]); }
         // Normalen nach dem Einebnen neu
         for (let j = 1; j < NZ - 1; j++) for (let i = 1; i < NX - 1; i++) { const o = j * NX + i, x = (hF[o - 1] - hF[o + 1]) / (2 * CELL), z = (hF[o - NX] - hF[o + NX]) / (2 * CELL), n = Math.hypot(x, 1, z); nrmF[o * 3] = x / n; nrmF[o * 3 + 1] = 1 / n; nrmF[o * 3 + 2] = z / n; }
         const pa = new Float32Array(nx * 3), na = new Int8Array(nx * 3); pa.set(P); pa.set(pos, base * 3); for (let k = 0; k < base * 3; k++) na[k] = nrmF[k] * 127; for (let k = 0; k < nor.length; k++) na[base * 3 + k] = nor[k] * 127;
         const aP = new THREE.BufferAttribute(pa, 3), aN = new THREE.BufferAttribute(na, 3, true);
-        for (let tj = 0; tj < nT; tj++) for (let ti = 0; ti < nT; ti++) {
+        for (let tj = 0; tj < nTZ; tj++) for (let ti = 0; ti < nT; ti++) {
           const i0 = ti * T, j0 = tj * T; let mn = 1e9, mx = -1e9, hasRoad = false; for (let j = j0; j <= j0 + T; j++) for (let i = i0; i <= i0 + T; i++) { const o = j * NX + i; mn = Math.min(mn, hF[o]); mx = Math.max(mx, hF[o]); if (dF[o] < 6) hasRoad = true; }
           const c = new THREE.Vector3(X0 + (i0 + T / 2) * CELL, (mn + mx) / 2, Z0 + (j0 + T / 2) * CELL), sph = new THREE.Sphere(c, Math.hypot(T / 2 * CELL, T / 2 * CELL, (mx - mn) / 2 + 3));
           const lods = [1, 2, 4, 8].map(st => { const ix = []; for (let j = j0; j < j0 + T; j += st) for (let i = i0; i < i0 + T; i += st) { const a = j * NX + i, b = a + st, d = a + st * NX, e = d + st; ix.push(a, d, e, a, e, b); } const edge = (a, b, f) => { const x = sk[a], y = sk[b]; if (f) ix.push(a, x, y, a, y, b); else ix.push(a, y, x, a, b, y); }; for (let k = 0; k < T; k += st) { edge(j0 * NX + i0 + k, j0 * NX + i0 + k + st, false); edge((j0 + T) * NX + i0 + k, (j0 + T) * NX + i0 + k + st, true); edge((j0 + k) * NX + i0, (j0 + k + st) * NX + i0, true); edge((j0 + k) * NX + i0 + T, (j0 + k + st) * NX + i0 + T, false); }
@@ -578,10 +485,10 @@
           if (k === 2) for (let n = 0; n < 60; n++) { let x = q() * w, y = q() * h; c.globalAlpha = 0.4 + q() * 0.6; c.lineWidth = 0.8 + q(); c.beginPath(); c.moveTo(x, y); const lt = q() < 0.3; for (let j = 0; j < 14; j++) { x += lt ? 7 + q() * 9 : (q() - 0.5) * 11; y += lt ? (q() - 0.5) * 9 : 7 + q() * 11; c.lineTo(x, y); } c.stroke(); } }).getContext('2d').getImageData(0, 0, w, h).data);
         const d = new Uint8Array(w * h * 4); for (let k = 0; k < w * h; k++) { d[k * 4] = lay[0][k * 4]; d[k * 4 + 1] = lay[1][k * 4]; d[k * 4 + 2] = lay[2][k * 4]; d[k * 4 + 3] = 255; } const t = mapTex(d, w); t.image.height = h; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; })();
       const tAsph = tex('asphalt', { an: 8 }), tAsphN = tex('asphalt_n', { raw: true, an: 4 });
-      const roadU = { tAsph: { value: tAsph }, tAsphN: { value: tAsphN }, tKies2: { value: tKies }, tCrack: { value: tCrack }, aAsph: { value: AVG.asphalt } };
+      const roadU = { tAsph: { value: tAsph }, tAsphN: { value: tAsphN }, tKies2: { value: tKies }, tCrack: { value: tCrack }, aAsph: { value: AVG.asphalt }, aKies2: { value: AVG.kies } };
       const roadMat = patch(new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, envMapIntensity: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), sh => {
         Object.assign(sh.uniforms, U, roadU); V_WP(sh); rep(sh, 'vertexShader', '#include <common>', '#include <common>\nattribute vec4 aR; attribute vec3 aQ; varying vec4 vR; varying vec3 vQ;'); rep(sh, 'vertexShader', '#include <begin_vertex>', '#include <begin_vertex>\nvR = aR; vQ = aQ;');
-        rep(sh, 'fragmentShader', '#include <common>', '#include <common>\nvarying vec4 vR; varying vec3 vQ; varying vec3 vWP, vWN; uniform sampler2D tAsph, tAsphN, tKies2, tCrack; uniform vec3 aAsph;' + G_MAP + '\nfloat rGloss; vec2 rNm;');
+        rep(sh, 'fragmentShader', '#include <common>', '#include <common>\nvarying vec4 vR; varying vec3 vQ; varying vec3 vWP, vWN; uniform sampler2D tAsph, tAsphN, tKies2, tCrack; uniform vec3 aAsph, aKies2;' + G_MAP + '\nfloat rGloss; vec2 rNm;');
         rep(sh, 'fragmentShader', '#include <map_fragment>', `
           float dist = length(vViewPosition), lat = vR.x, al = vR.y, hw = vQ.x; vec2 wp = vWP.xz; vec4 n1 = texture2D(tNoise, wp / 61.0), n2 = texture2D(tNoise, vec2(lat / 9.0, al / 47.0)), n3 = texture2D(tNoise, wp / 3.1);
           vec3 t = texture2D(tAsph, wp / 2.4).rgb / aAsph, k = texture2D(tKies2, wp / 0.62).rgb; float g = dot(k, vec3(0.34)) / 0.30;             // Korn: Splitt im Belag
@@ -598,84 +505,37 @@
           col = mix(col, vec3(0.60, 0.60, 0.575) * (0.86 + 0.14 * g), ln * 0.94); rGloss += ln * 0.12;
           // Strassenrand: Staub und Kies
           float ed = smoothstep(0.75, 0.0, hw - e + (n3.g - 0.5) * 0.9); col = mix(col, vec3(0.175, 0.16, 0.135) * (0.7 + 0.3 * g), ed * 0.55 * vQ.y);
+          ${M.kieswege ? `if (vR.z > 3.5) { // Kiesweg: zwei Fahrspuren, Gras in der Mitte
+            vec3 kw = texture2D(tKies2, wp / 1.7).rgb / aKies2; col = kw * mix(vec3(0.17, 0.155, 0.13), vec3(0.25, 0.235, 0.205), n1.g) * (1.0 - 0.18 * sp);
+            float gm = max(smoothstep(0.42, 0.2, e + (n3.g - 0.5) * 0.35), smoothstep(0.5, 0.1, hw - e + (n3.g - 0.5) * 0.9)) * step(hw, 50.0); col = mix(col, mix(vec3(0.054, 0.082, 0.029), vec3(0.102, 0.126, 0.049), n3.r) * (0.6 + 0.5 * g), gm * 0.9); rGloss = 0.0; }` : ''}
           diffuseColor.rgb = col;`);
         rep(sh, 'fragmentShader', '#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor - rGloss, 0.34, 1.0);');
         rep(sh, 'fragmentShader', '#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(rNm.x, 0.0, -rNm.y, 0.0)).xyz);');
         rep(sh, 'fragmentShader', '#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + F_VIS('dist') + '\nreflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.52, 0.47, 0.42), vQ.z); reflectedLight.indirectSpecular *= 1.0 - 0.6 * vQ.z;');
       }, 'road');
-      const roadMeshes = [];
-      roads.forEach((r, ri) => {
-        let s = 0; const cum = r.pts.map((p, i) => i ? s += Math.hypot(p.x - r.pts[i - 1].x, p.z - r.pts[i - 1].z) : 0), y0 = r.town ? 0.022 + ri * 0.004 : 0.03, K = r.kap, seg = 400;
-        for (let a = 0; a < r.pts.length - 1; a += seg) {
-          const pos = [], aR = [], aQ = [], ind = [], nor = [], b = Math.min(r.pts.length - 1, a + seg);
-          for (let i = a; i <= b; i++) {
-            const p = r.pts[i], hw = r.w / 2, tight = Math.max(...[-30, -15, 0, 15, 30].map(o => Math.abs(K[clamp(i + o, 0, K.length - 1)]))), jn = otherRoad(p.x, p.z, ri), fade = r.pass ? 1 : sstep(1.5, 4, jn), code = r.pass ? (tight > 1 / 75 ? 2 : 1) : ri === 1 ? 3 : 0, q = r.pts[Math.min(r.pts.length - 1, i + 1)], o = r.pts[Math.max(0, i - 1)], sl = (q.h - o.h) / (Math.hypot(q.x - o.x, q.z - o.z) || 1), nl = Math.hypot(1, sl);
-            [-1, 1].forEach(sd => { pos.push(p.x - p.tz * hw * sd, p.h + y0, p.z + p.tx * hw * sd); aR.push(hw * sd, cum[i], code, fade); aQ.push(hw, r.pass || ri === 1 ? 1 : 0, r.pass ? sstep(-3, 5, Math.min(i - trk.gallery.i0, trk.gallery.i1 - i)) : 0); nor.push(-p.tx * sl / nl, 1 / nl, -p.tz * sl / nl); });
-            if (i > a) { const k = (i - a - 1) * 2; ind.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
-          }
-          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(aR, 4)); g.setAttribute('aQ', new THREE.Float32BufferAttribute(aQ, 3)); g.setIndex(ind);
-          const m = new THREE.Mesh(g, roadMat); m.receiveShadow = true; m.renderOrder = -1; world.add(m); roadMeshes.push(m);
-        }
-      });
-      // Trainingsplatz: gleicher Belag
-      { const w = LOT.x1 - LOT.x0, d = LOT.z1 - LOT.z0, g = new THREE.PlaneGeometry(w, d); g.rotateX(-PI / 2); g.translate((LOT.x0 + LOT.x1) / 2, 0.02, (LOT.z0 + LOT.z1) / 2); const n = g.attributes.position.count, aR = [], aQ = []; for (let i = 0; i < n; i++) { const x = g.attributes.position.getX(i), z = g.attributes.position.getZ(i); aR.push(x, z, 0, 0); aQ.push(400, 0, 0); } g.setAttribute('aR', new THREE.Float32BufferAttribute(aR, 4)); g.setAttribute('aQ', new THREE.Float32BufferAttribute(aQ, 3)); const m = new THREE.Mesh(g, roadMat); m.receiveShadow = true; m.renderOrder = -1; world.add(m); }
+      Object.assign(K, { roadMat, landMat });
+      M.belag(K);
 
-      // Leitplanken stehen, wo es talseitig abfällt
-      const pass = roads[0], rail = [[], []];
-      pass.pts.forEach((p, i) => [-1, 1].forEach((sg, k) => { const off = pass.w / 2 + 6, th = terrainH(p.x - p.tz * off * sg, p.z + p.tx * off * sg), th2 = terrainH(p.x - p.tz * 13 * sg, p.z + p.tx * 13 * sg), cv = (i >= trk.tunnel.i0 - 1 && i <= trk.tunnel.i1 + 1) || (i >= trk.gallery.i0 - 1 && i <= trk.gallery.i1 + 1), pk = parking.some(q => Math.hypot(q.x - p.x, q.z - p.z) < q.r + 4); rail[k][i] = !cv && !pk && i > 40 && i < pass.pts.length - 40 && (th < p.h - 0.55 && th2 < p.h - 2.6); }));
-      rail.forEach(a => { for (let i = 0; i < a.length; i++) if (!a[i]) { let j = i; while (j < a.length && !a[j]) j++; if (j - i < 14 && i > 0 && j < a.length && !(i <= trk.tunnel.i1 && j >= trk.tunnel.i0) && !(i <= trk.gallery.i1 && j >= trk.gallery.i0)) for (let k = i; k < j; k++) a[k] = true; i = j; } for (let i = 0; i < a.length; i++) if (a[i]) { let j = i; while (j < a.length && a[j]) j++; if (j - i < 16) for (let k = i; k < j; k++) a[k] = false; i = j; } });
-
-      // =================================================================
-      // 10. STRASSENBILD IM DORF: Trottoir, Randstein, Laternen, Zebrastreifen
-      // =================================================================
       progress(0.72, 'Dorf wird möbliert');
-      const lampsT = [];
-      roads.forEach((r, ri) => { if (!r.town) return; [1, -1].forEach(sg => {
-          const hw = r.w / 2, ok = i => { const p = r.pts[i], x = p.x - p.tz * (hw + 1) * sg, z = p.z + p.tx * (hw + 1) * sg; return otherRoad(x, z, ri) > 0.35; }; let run = 0;
-          for (let i = 1; i < r.pts.length - 2; i += 2) {
-            const j = Math.min(r.pts.length - 1, i + 2); if (!ok(i) || !ok(j)) { run = 0; continue; } const a = r.pts[i], b = r.pts[j], P = (p, l, y) => [p.x - p.tz * l * sg, y, p.z + p.tx * l * sg], end = !ok(Math.min(r.pts.length - 1, j + 2)) || !run; B.at();
-            const y = 0.115, g = { l: 'beton', c: 0xc7c4bc }, wk = { l: 'asphalt', c: 0xb9b7b2 }, Q = (l0, y0, l1, y1, o, sc) => { const c = [P(a, l0, y0), P(b, l0, y0), P(b, l1, y1), P(a, l1, y1)]; if (sg < 0) { B.quad(c[1], c[0], c[3], c[2], [[0, 0], [2 * sc, 0], [2 * sc, 0.4], [0, 0.4]], o); } else B.quad(c[0], c[1], c[2], c[3], [[i * sc, 0], [i * sc + 2 * sc, 0], [i * sc + 2 * sc, (l1 - l0) * sc], [i * sc, (l1 - l0) * sc]], o); };
-            Q(hw - 0.02, 0.0, hw + 0.02, y, g, 0.5); Q(hw + 0.02, y, hw + 0.2, y, g, 0.5); Q(hw + 0.2, y, hw + 2.05, y, wk, 0.35); Q(hw + 2.05, y, hw + 2.07, -0.12, g, 0.5); if (end) [[a, i], [b, j]].forEach(([p]) => { const c = [P(p, hw, -0.02), P(p, hw + 2.05, -0.02), P(p, hw + 2.05, y), P(p, hw, y)]; B.quad(c[0], c[1], c[2], c[3], null, g); });
-            if (run % 13 === 6 && sg === (ri % 2 ? 1 : -1)) lampsT.push([...P(a, hw + 1.8, 0), Math.atan2(a.tz * sg * -1 * -1, a.tx) , a, sg]); run++;
-          } }); });
-      lampsT.forEach(([x, y, z, , p, sg]) => { const st = { l: 'stahl', c: 0x7c8387, cast: true }, ax = p.tz * sg, az = -p.tx * sg, yw = Math.atan2(-az, ax); B.cyl(x, 0, z, 0.075, 0.05, 6.2, 7, st); B.box(x + ax * 0.65, 6.2, z + az * 0.65, 1.4, 0.06, 0.07, yw, { l: 'stahl', c: 0x7c8387 }); B.box(x + ax * 1.35, 6.17, z + az * 1.35, 0.62, 0.075, 0.24, yw, { l: 'stahl', c: 0x4a4f53, bottom: true }); });
-      // Fussgängerstreifen (in der Schweiz gelb) mit blauer Tafel, Wartelinien an den Einmündungen
-      const zebra = (ri, i) => { const r = roads[ri], p = r.pts[i], n = Math.floor(r.w / 1.0); for (let k = 0; k < n; k++) { const l = -r.w / 2 + (k + 0.5) * r.w / n; decals.push([p.x - p.tz * l, p.z + p.tx * l, p, 3.4, 0.5, 0xe9b412]); } [1, -1].forEach(sg => { const l = (r.w / 2 + 0.5) * sg, x = p.x - p.tz * l + p.tx * -2.2 * sg, z = p.z + p.tx * l + p.tz * -2.2 * sg; B.post(x, 0.1, z, 2.9); B.sign([x - p.tx * 0.05 * sg, 2.6, z - p.tz * 0.05 * sg], Math.atan2(-p.tz, p.tx) + (sg > 0 ? PI : 0), 0.62, 0.62, SIGN.cross); }); };
-      [[1, 96], [1, 205], [1, 262], [1, 330], [2, 60], [3, 78], [4, 120], [5, 74]].forEach(([ri, i]) => { if (i < roads[ri].pts.length - 6 && otherRoad(roads[ri].pts[i].x, roads[ri].pts[i].z, ri) > 4) zebra(ri, i); });
-      roads.forEach((r, ri) => { if (!r.town || ri === 1) return; [0, r.pts.length - 1].forEach((e, k) => { for (let s = 0; s < 16; s++) { const i = k ? e - s : e + s, p = r.pts[i]; if (!p) return; if (otherRoad(p.x, p.z, ri) > 0.9) { if (s < 1) return; const sg = k ? 1 : -1; for (let q = 0; q < 4; q++) { const l = (0.5 + q * 0.75) * sg; decals.push([p.x - p.tz * l, p.z + p.tx * l, p, 0.5, 0.42, 0xe8e6df]); } return; } } }); });
-      // Trainingsplatz: Felder am Westrand, Kreis und Startlinie
-      { const ax = { tx: 1, tz: 0 }, wt = 0xdcdad2; for (let k = 0; k <= 12; k++) decals.push([LOT.x0 + 5, LOT.z0 + 8 + k * 5, ax, 6, 0.12, wt]); decals.push([LOT.x0 + 8, LOT.z0 + 38, { tx: 0, tz: 1 }, 60, 0.12, wt]);
-        for (let k = 0; k < 44; k++) { const a = k / 44 * PI * 2; decals.push([-24 + Math.cos(a) * 11, 586 + Math.sin(a) * 11, { tx: -Math.sin(a), tz: Math.cos(a) }, 1.0, 0.14, 0xe2b213]); } for (let k = 0; k < 10; k++) for (let j = 0; j < 2; j++) decals.push([-4.5 + k, 548 + j, ax, 1, 1, (k + j) % 2 ? 0x1c1d1f : wt]); }
-      { const pos = [], col = [], ind = [], cc = new THREE.Color(); decals.forEach(([x, z, p, a, b, c]) => { const o = pos.length / 3; cc.set(c); [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([u, v]) => { pos.push(x + p.tx * a / 2 * u - p.tz * b / 2 * v, 0.055, z + p.tz * a / 2 * u + p.tx * b / 2 * v); col.push(cc.r, cc.g, cc.b); }); ind.push(o, o + 2, o + 1, o, o + 3, o + 2); });
+      const decalMesh = list => { const pos = [], col = [], ind = [], cc = new THREE.Color(); list.forEach(([x, z, p, a, b, c, y]) => { const o = pos.length / 3; cc.set(c); [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([u, v]) => { const px = x + p.tx * a / 2 * u - p.tz * b / 2 * v, pz = z + p.tz * a / 2 * u + p.tx * b / 2 * v; pos.push(px, y ? y(px, pz) : 0.055, pz); col.push(cc.r, cc.g, cc.b); }); ind.push(o, o + 2, o + 1, o, o + 3, o + 2); });
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(ind); g.computeVertexNormals();
-        const m = new THREE.Mesh(g, patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), sh => { Object.assign(sh.uniforms, U); V_WP(sh); rep(sh, 'fragmentShader', '#include <common>', '#include <common>\nvarying vec3 vWP, vWN;' + G_MAP); rep(sh, 'fragmentShader', '#include <color_fragment>', '#include <color_fragment>\nfloat dist = length(vViewPosition); vec4 q3 = texture2D(tNoise, vWP.xz / 2.7), q1 = texture2D(tNoise, vWP.xz / 0.7); if (q3.g * 0.6 + q1.b * 0.4 < 0.33) discard; diffuseColor.rgb *= 0.62 + 0.4 * q3.r;'); rep(sh, 'fragmentShader', '#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + F_VIS('dist')); }, 'decal')); m.receiveShadow = true; world.add(m); }
-
-      // Weidezäune entlang der Geraden und der unteren Abfahrt, Siloballen
-      const wires = [];
-      { const fence = (i0, i1, sg, off) => { let prev = null; for (let i = i0; i < i1; i += 4) { const p = pass.pts[i]; if (!p) break; const x = p.x - p.tz * off * sg, z = p.z + p.tx * off * sg, q = nearRoad(x, z, 1); if (!houseFree(x, z, 2.5) || (q && q.dist < off - 1.5) || rail[sg > 0 ? 1 : 0][i]) { prev = null; continue; } const y = terrainH(x, z); B.cyl(x, y - 0.2, z, 0.06, 0.05, 1.35, 5, { l: 'rinde', c: 0xe0c8a8, fine: true, cast: true }); const c = [x, y, z]; if (prev && Math.abs(prev[1] - y) < 2.5) [0.55, 1.0].forEach(h => wires.push(prev[0], prev[1] + h, prev[2], x, y + h, z)); prev = c; } };
-        const a = trk.near(441, 350), b = trk.near(446, -170), c = trk.near(230, 126), d = trk.near(-215, 128), e = trk.near(-335, 200), f = trk.near(-280, 300); fence(a, b, 1, 9.2); fence(a, b, -1, 11.4); fence(c, d, -1, 9.5); fence(c, d, 1, 9); fence(e, f, 1, 9);
-        fields.forEach(f => { if (R() < 0.55) return; for (let k = 0; k < 7; k++) { const x = f.x + rr(-0.4, 0.4) * f.w, z = f.z + rr(-0.4, 0.4) * f.d; if (dRoad(x, z) < 13 || !houseFree(x, z, 3) || nyAt(x, z) < 0.94 || townMask(x, z) > 0.1) continue; const y = terrainH(x, z); B.cyl(x, y - 0.05, z, 0.66, 0.66, 1.22, 14, { l: 'lack', c: pick([0xe4e6df, 0xb9cbb4, 0xe4e6df]), cast: true }); addCollider(x, z, 0, 1.1, 1.1); } }); }
-      const wireMat = new THREE.LineBasicMaterial({ color: 0x3a3d40, transparent: true, opacity: 0.75 });
-      { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3)); world.add(new THREE.LineSegments(g, wireMat)); }
-
-      // Bauwerke und Ausstattung der Passstrasse
-      progress(0.76, 'Tunnel wird gebohrt');
-      const conMat = new THREE.MeshStandardMaterial({ map: tex('beton'), roughness: 0.9 });
-      const dress = window.RideTrack.dress({ THREE, trk, world, terrainH, natH, N, B, L, landMat, conMat, wireMat, treeHash, hkey, rail, nearRoad, SIGN, asphalt: tAsph });
+        const m = new THREE.Mesh(g, patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), sh => { Object.assign(sh.uniforms, U); V_WP(sh); rep(sh, 'fragmentShader', '#include <common>', '#include <common>\nvarying vec3 vWP, vWN;' + G_MAP); rep(sh, 'fragmentShader', '#include <color_fragment>', '#include <color_fragment>\nfloat dist = length(vViewPosition); vec4 q3 = texture2D(tNoise, vWP.xz / 2.7), q1 = texture2D(tNoise, vWP.xz / 0.7); if (q3.g * 0.6 + q1.b * 0.4 < 0.33) discard; diffuseColor.rgb *= 0.62 + 0.4 * q3.r;'); rep(sh, 'fragmentShader', '#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + F_VIS('dist')); }, 'decal')); m.receiveShadow = true; world.add(m); return m; };
+      Object.assign(K, { decalMesh, tex, landMat, tAsph });
+      const dress = M.moebel(K);
       await tick();
 
       // =================================================================
       // 11. TEXTUR-STAPEL UND BAUSATZ-MATERIAL
       // =================================================================
       progress(0.8, 'Fassaden werden gestrichen');
-      const LS = 1024, NS = 512, NL = 12, stack = new Uint8Array(LS * LS * 4 * NL), stackN = new Uint8Array(NS * NS * 4 * NL);
+      const LS = 1024, NS = 512, NL = M.tafeln ? 13 : 12, stack = new Uint8Array(LS * LS * 4 * NL), stackN = new Uint8Array(NS * NS * 4 * NL);
       { const put = (k, d) => stack.set(d, k * LS * LS * 4);
         // Verputz und Asphalt auf neutrale Helligkeit bringen: Farbe kommt vom Bauteil
         const neutral = (img, lift, keep) => { const d = pixels(img, LS, LS).data; let m = 0; for (let k = 0; k < d.length; k += 64) m += d[k] + d[k + 1] + d[k + 2]; m /= d.length / 64 * 3; for (let k = 0; k < d.length; k += 4) { const l = (d[k] + d[k + 1] + d[k + 2]) / 3; for (let j = 0; j < 3; j++) d[k + j] = clamp(lift * (1 + ((lerp(l, d[k + j], keep)) / m - 1) * 0.62), 0, 255); d[k + 3] = 255; } return d; };
         const flipD = d => { const o = new Uint8ClampedArray(d.length), w = LS * 4; for (let y = 0; y < LS; y++) o.set(d.subarray(y * w, y * w + w), (LS - 1 - y) * w); return o; }, photo = (img, sy = 0, f = 1) => { const d = pixels(img, LS, LS, 0, sy, img.width, img.height - sy).data; if (f !== 1) for (let k = 0; k < d.length; k++) if (k % 4 < 3) d[k] = Math.min(255, d[k] * f); return d; };
         const winData = (() => { const c = canvas2d(LS, LS, g => paintWindows(g, WIN)), m = canvas2d(LS, LS, g => paintGlass(g, WIN)), d = c.getContext('2d').getImageData(0, 0, LS, LS).data, q = m.getContext('2d').getImageData(0, 0, LS, LS).data; for (let k = 0; k < LS * LS; k++) d[k * 4 + 3] = 255 - q[k * 4]; return d; })();
-        const signD = canvas2d(LS, LS, g => paintSigns(g)).getContext('2d').getImageData(0, 0, LS, LS).data;
-        [neutral(IMG.verputz, 232, 0.25), photo(IMG.holz, 0, 1.12), photo(IMG.ziegel), photo(IMG.schiefer, 90), neutral(IMG.beton, 176, 0.35), photo(IMG.mauer, 0, 1.15), new Uint8ClampedArray(LS * LS * 4).fill(255), winData, signD, neutral(IMG.asphalt, 118, 0.2), photo(IMG.rinde, 0, 1.55), neutral(IMG.fels, 138, 0.3)].forEach((d, k) => put(k, flipD(d)));
+        const signD = canvas2d(LS, LS, g => { paintSigns(g, SIGN); if (M.schilder) M.schilder(g, SIGN); }).getContext('2d').getImageData(0, 0, LS, LS).data;
+        [neutral(IMG.verputz, 232, 0.25), photo(IMG.holz, 0, 1.12), photo(IMG.ziegel), photo(IMG.schiefer, 90), neutral(IMG.beton, 176, 0.35), photo(IMG.mauer, 0, 1.15), new Uint8ClampedArray(LS * LS * 4).fill(255), winData, signD, neutral(IMG.asphalt, 118, 0.2), photo(IMG.rinde, 0, 1.55), neutral(IMG.fels, 138, 0.3)].forEach((d, k) => put(k, flipD(d))); if (M.tafeln) put(12, flipD(canvas2d(LS, LS, g => M.tafeln(g)).getContext('2d').getImageData(0, 0, LS, LS).data));
         const flat = new Uint8ClampedArray(NS * NS * 4); for (let k = 0; k < flat.length; k += 4) { flat[k] = flat[k + 1] = 128; flat[k + 2] = flat[k + 3] = 255; } for (let k = 0; k < NL; k++) stackN.set(flat, k * NS * NS * 4);
         [[0, 'verputz_n'], [1, 'holz_n'], [2, 'ziegel_n'], [3, 'schiefer_n'], [4, 'beton_n'], [5, 'mauer_n'], [9, 'asphalt_n'], [11, 'fels_n']].forEach(([k, n]) => { const sy = k === 3 ? 90 : 0, d = pixels(IMG[n], NS, NS, 0, sy, IMG[n].width, IMG[n].height - sy).data, o = new Uint8Array(d.length), w = NS * 4; for (let y = 0; y < NS; y++) o.set(d.subarray(y * w, y * w + w), (NS - 1 - y) * w); stackN.set(o, k * NS * NS * 4); }); }
       const arr = (d, s, srgb) => { const t = new THREE.DataArrayTexture(d, s, s, NL); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true; return t; };
@@ -713,7 +573,7 @@
         rep(sh, 'fragmentShader', '#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= vVis; ' + G_AMB);
       }, 'folN');
       const nearGeo = (g, cap) => { const q = new THREE.InstancedBufferGeometry(); q.index = g.index; ['position', 'normal', 'uv', 'color'].forEach(n => { if (g.attributes[n]) q.setAttribute(n, g.attributes[n]); }); const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage), b = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage); q.setAttribute('iPos', a); q.setAttribute('iMis', b); q.instanceCount = 0; return { q, a, b, cap, n: 0 }; };
-      const nears = [0, 1, 2, 3, 5].map(ty => { const e = nearGeo(TY[ty].near, ty === 5 ? 60 : 44); e.ty = ty; e.mesh = new THREE.Mesh(e.q, foliageMat); e.mesh.frustumCulled = false; e.mesh.receiveShadow = false; world.add(e.mesh); return e; }), nearOf = []; nears.forEach(e => { nearOf[e.ty] = e; });
+      const nears = [0, 1, 2, 3, 5].map(ty => { const e = nearGeo(TY[ty].near, ty === 5 ? 60 : M.baeumeNah || 44); e.ty = ty; e.mesh = new THREE.Mesh(e.q, foliageMat); e.mesh.frustumCulled = false; e.mesh.receiveShadow = false; world.add(e.mesh); return e; }), nearOf = []; nears.forEach(e => { nearOf[e.ty] = e; });
       // Fernbilder: Tafel dreht sich zur Kamera, Bildausschnitt je nach Blickwinkel
       const impVert = toC => `float ty = iMis.y; vec4 rc = uRc[int(ty + 0.5)]; vec2 sz = uSz[int(ty + 0.5)] * iPos.w; vec2 toC = ${toC}; vec3 Rg = vec3(toC.y, 0.0, -toC.x);
           float fr = floor(mod(atan(toC.y, toC.x) + iMis.x, 6.2831853) / 6.2831853 * rc.w + 0.5); fr = mod(fr, rc.w); vec3 transformed = iPos.xyz + Rg * position.x * sz.x + vec3(0.0, position.y * sz.y, 0.0); vFu = vec2((fr + clamp(position.x + 0.5, 0.004, 0.996)) * rc.z, mix(rc.y, rc.x, position.y));`;
@@ -731,8 +591,7 @@
       const quadG = () => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); return g; };
       const farMesh = (list) => { const n = list.length / 8, g = quadG(), a = new Float32Array(n * 4), b = new Float32Array(n * 4); for (let k = 0; k < n; k++) for (let j = 0; j < 4; j++) { a[k * 4 + j] = list[k * 8 + j]; b[k * 4 + j] = list[k * 8 + 4 + j]; } g.setAttribute('iPos', new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute('iMis', new THREE.InstancedBufferAttribute(b, 4)); g.instanceCount = n; const m = new THREE.Mesh(g, farMat); m.frustumCulled = false; world.add(m); return m; };
       // Wald auf den Hängen ringsum: Baumgruppen
-      const hills = []; { const ny = (x, z) => { const e = 16, a = (farH(x - e, z) - farH(x + e, z)) / (2 * e), b = (farH(x, z - e) - farH(x, z + e)) / (2 * e); return 1 / Math.hypot(a, 1, b); };
-        for (let k = 0; k < 60000 && hills.length < 6200 * 8; k++) { const r = 540 + 1900 * Math.pow(R(), 1.35), a = R() * PI * 2, x = Math.cos(a) * r, z = 90 + Math.sin(a) * r; if (x > X0 - 8 && x < X1 + 8 && z > Z0 - 8 && z < Z1 + 8) continue; const h = farH(x, z), f = noiseAt(x / 1500, z / 1500, 0) + (noiseAt(x / 400, z / 400, 1) - 0.5) * 0.5; if (h < 6 + 26 * f && R() > 0.1) continue; if (h > 560 + 240 * f || f < 0.36 || ny(x, z) < 0.6) continue; hills.push(x, h - 1.5, z, rr(0.75, 1.15), R() * 6.28, 4, R(), R()); } }
+      const hills = M.fernwald(K);
       const farAll = farMesh(Array.from(vegArr).concat(hills));
       // Schatten der nahen Bäume: ein einziges Bild je Baum, zur Sonne gedreht
       const shadow = nearGeo(quadG(), 150);
@@ -762,23 +621,25 @@
       // 13. ALPENKRANZ UND HIMMEL
       // =================================================================
       progress(0.92, 'Berge am Horizont');
-      const tBergN = tex('berge_n', { raw: true, an: 8 }); tBergN.wrapS = tBergN.wrapT = THREE.ClampToEdgeWrapping;
+      const tBergN = M.ring.netz ? tNoise : tex('berge_n', { raw: true, an: 8 }); if (!M.ring.netz) tBergN.wrapS = tBergN.wrapT = THREE.ClampToEdgeWrapping;
+      const BY = M.ring.hoehe || 'vWP.y';                                               // Höhe, nach der sich Wald, Fels und Schnee richten
       const bergMat = patch(new THREE.MeshLambertMaterial(), sh => {
-        Object.assign(sh.uniforms, U, landU, { tBergN: { value: tBergN } }); V_WP(sh); rep(sh, 'fragmentShader', '#include <common>', '#include <common>\nuniform sampler2D tBergN;' + LAND);
+        Object.assign(sh.uniforms, U, landU, { tBergN: { value: tBergN } }, M.ring.wald ? { tWaldF: { value: M.ring.wald.bild(THREE) } } : null); V_WP(sh); rep(sh, 'fragmentShader', '#include <common>', '#include <common>\nuniform sampler2D tBergN;' + (M.ring.wald ? ' uniform sampler2D tWaldF;' : '') + LAND);
         rep(sh, 'fragmentShader', '#include <map_fragment>', `
-          float dist = length(vViewPosition); vec2 wp = vWP.xz, bu = (wp - vec2(0.0, 90.0)) / ${BS}.0 + 0.5; vec3 bn = texture2D(tBergN, vec2(bu.x, 1.0 - bu.y)).xyz; vec2 bxz = (bn.xy * 2.0 - 1.0) * 1.12; vec3 N0 = normalize(vec3(bxz.x, sqrt(max(0.06, 1.0 - dot(bxz, bxz))), bxz.y));
+          float dist = length(vViewPosition); vec2 wp = vWP.xz, bu = (wp - vec2(0.0, 90.0)) / 14336.0 + 0.5; ${M.ring.netz ? 'vec3 N0 = normalize(vWN);' : 'vec3 bn = texture2D(tBergN, vec2(bu.x, 1.0 - bu.y)).xyz; vec2 bxz = (bn.xy * 2.0 - 1.0) * 1.12; vec3 N0 = normalize(vec3(bxz.x, sqrt(max(0.06, 1.0 - dot(bxz, bxz))), bxz.y));'}
           vec4 n1 = texture2D(tNoise, wp / 1500.0), n4 = texture2D(tNoise, wp / 400.0), n2 = texture2D(tNoise, wp / 167.0), n5 = texture2D(tNoise, wp / 61.0); float f = n1.r + (n4.g - 0.5) * 0.5, steep = 1.0 - N0.y;
-          vec4 fk = vec4(0.0, clamp((vWP.y - 60.0) / 700.0, 0.0, 0.9), 0.5, 1.0); vec3 g = meadow(wp, fk, n2, n5) * (0.6 + 0.4 * lum3(texture2D(tAlp, wp / 31.0).rgb, aAlp, 0.28)); g = mix(g, vec3(0.150, 0.145, 0.088) * (0.7 + 0.6 * n5.r), smoothstep(520.0, 900.0, vWP.y + n4.r * 200.0));
-          float wal = smoothstep(0.34, 0.40, f) * smoothstep(8.0, 34.0, vWP.y - 26.0 * f) * (1.0 - smoothstep(-60.0, 40.0, vWP.y - 560.0 - 240.0 * f - 120.0 * (n5.g - 0.5))); g = mix(g, mix(vec3(0.022, 0.034, 0.020), vec3(0.050, 0.064, 0.032), n5.g), wal);
-          float ro = smoothstep(0.30, 0.46, steep + (n5.g - 0.5) * 0.20 + smoothstep(700.0, 1500.0, vWP.y) * 0.16) * (1.0 - wal * 0.75); vec2 rn; vec3 r = felsCol(vWP * 0.22, N0, n2, 200.0, rn) * vec3(0.92, 0.94, 1.0); g = mix(g, r, ro);
-          float sn = smoothstep(1180.0, 1560.0, vWP.y + (n4.g - 0.5) * 420.0) * smoothstep(0.46, 0.26, steep + (n5.g - 0.5) * 0.15); g = mix(g, vec3(0.80, 0.83, 0.88), sn); diffuseColor.rgb = g; gN = normalize(N0 + vec3(rn.x, rn.y * 0.6, rn.x) * 0.28 * ro);`);
+          vec4 fk = vec4(0.0, clamp((${BY} - 60.0) / 700.0, 0.0, 0.9), 0.5, 1.0); vec3 g = meadow(wp, fk, n2, n5) * (0.6 + 0.4 * lum3(texture2D(tAlp, wp / 31.0).rgb, aAlp, 0.28)); g = mix(g, vec3(0.150, 0.145, 0.088) * (0.7 + 0.6 * n5.r), smoothstep(520.0, 900.0, ${BY} + n4.r * 200.0));
+          float wal = smoothstep(0.34, 0.40, f) * smoothstep(8.0, 34.0, ${BY} - 26.0 * f) * (1.0 - smoothstep(-60.0, 40.0, ${BY} - 560.0 - 240.0 * f - 120.0 * (n5.g - 0.5)));${M.ring.wald ? ' { vec2 fw = wp / ' + (M.ring.wald.r * 2).toFixed(1) + ' + 0.5; wal = mix(smoothstep(0.38, 0.62, texture2D(tWaldF, fw).r + (n5.g - 0.5) * 0.5), wal, smoothstep(0.45, 0.5, max(abs(fw.x - 0.5), abs(fw.y - 0.5)))); }' : ''} g = mix(g, mix(vec3(0.022, 0.034, 0.020), vec3(0.050, 0.064, 0.032), n5.g), wal);
+          float ro = smoothstep(0.30, 0.46, steep + (n5.g - 0.5) * 0.20 + smoothstep(700.0, 1500.0, ${BY}) * 0.16) * (1.0 - wal * 0.75); vec2 rn; vec3 r = felsCol(vWP * 0.22, N0, n2, 200.0, rn) * vec3(0.92, 0.94, 1.0); g = mix(g, r, ro);
+          float sn = smoothstep(1180.0, 1560.0, ${BY} + (n4.g - 0.5) * 420.0) * smoothstep(0.46, 0.26, steep + (n5.g - 0.5) * 0.15); g = mix(g, vec3(0.80, 0.83, 0.88), sn); diffuseColor.rgb = g; gN = normalize(N0 + vec3(rn.x, rn.y * 0.6, rn.x) * 0.28 * ro);`);
         rep(sh, 'fragmentShader', '#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.0)).xyz);');
         rep(sh, 'fragmentShader', '#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += mix(vec3(0.15, 0.16, 0.13), vec3(0.34, 0.41, 0.52), 0.5 + 0.5 * gN.y) * diffuseColor.rgb;');
         rep(sh, 'fragmentShader', '#include <fog_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * vec3(0.92, 1.0, 1.12), 1.0 - exp(-vFogDepth / 8200.0));');
       }, 'berg');
       { const NA = 560, NR = 36, SEC = 10, mx = 0, mz = (Z0 + Z1) / 2, hx = SX / 2, hz = SZ / 2, P = new Float32Array((NA + 1) * (NR + 1) * 3), at = [];
-        for (let j = 0; j <= NR; j++) for (let i = 0; i <= NA; i++) { const a = i / NA * PI * 2, c = Math.cos(a), s = Math.sin(a), rq = Math.min(hx / Math.max(1e-6, Math.abs(c)), hz / Math.max(1e-6, Math.abs(s))), t = j / NR, rc = lerp(790, 6900, Math.pow(t, 1.75)), r = j === 0 ? rq - 1.5 : lerp(rq + (rc - 790) * 0.9, Math.max(rc, rq + 6), sstep(0, 0.16, t)), x = (X0 + X1) / 2 + c * r, z = mz + s * r, o = (j * (NA + 1) + i) * 3; P[o] = x; P[o + 1] = j === 0 ? terrainH(x, z) - 0.25 : farH(x, z); P[o + 2] = z; }
+        for (let j = 0; j <= NR; j++) for (let i = 0; i <= NA; i++) { const a = i / NA * PI * 2, c = Math.cos(a), s = Math.sin(a), rq = Math.min(hx / Math.max(1e-6, Math.abs(c)), hz / Math.max(1e-6, Math.abs(s))), t = j / NR, rc = lerp(M.ring.r0, M.ring.r1, Math.pow(t, 1.75)), r = j === 0 ? rq - 1.5 : lerp(rq + (rc - M.ring.r0) * 0.9, Math.max(rc, rq + 6), sstep(0, 0.16, t)), x = (X0 + X1) / 2 + c * r, z = mz + s * r, o = (j * (NA + 1) + i) * 3; P[o] = x; P[o + 1] = j === 0 ? terrainH(x, z) - 0.25 : farH(x, z); P[o + 2] = z; }
         const ap = new THREE.BufferAttribute(P, 3), an = new THREE.BufferAttribute(new Int8Array(P.length).map((v, k) => k % 3 === 1 ? 127 : 0), 3, true);
+        if (M.ring.netz) for (let k = 0; k < P.length; k += 3) { const x = P[k], z = P[k + 2], e = Math.max(12, Math.hypot(x, z) * 0.02), a = (farH(x - e, z) - farH(x + e, z)) / (2 * e), b = (farH(x, z - e) - farH(x, z + e)) / (2 * e), l = Math.hypot(a, 1, b); an.array[k] = a / l * 127; an.array[k + 1] = 127 / l; an.array[k + 2] = b / l * 127; }      // echte Hänge statt Bild
         for (let q = 0; q < SEC; q++) { const ix = [], bs = new THREE.Box3(), v = new THREE.Vector3(), n = NA / SEC; for (let j = 0; j < NR; j++) for (let i = q * n; i < (q + 1) * n; i++) { const a = j * (NA + 1) + i, b = a + 1, c = a + NA + 1, d = c + 1; ix.push(a, b, d, a, d, c); [a, d].forEach(k => bs.expandByPoint(v.fromArray(P, k * 3))); } const g = new THREE.BufferGeometry(); g.setAttribute('position', ap); g.setAttribute('normal', an); g.setIndex(new THREE.BufferAttribute(new Uint32Array(ix), 1)); g.boundingSphere = bs.getBoundingSphere(new THREE.Sphere()); const m = new THREE.Mesh(g, bergMat); bergMat.side = THREE.DoubleSide; m.matrixAutoUpdate = false; world.add(m); } }
       // Himmel: Foto (obere Halbkugel), Sonne überstrahlt; wird nach allem Festen gezeichnet
       const tSky = tex('himmel'); tSky.generateMipmaps = false; tSky.minFilter = THREE.LinearFilter; tSky.wrapT = THREE.ClampToEdgeWrapping;
@@ -797,27 +658,11 @@
       // 14. ABFRAGEN FÜR PHYSIK, KAMERA, KARTE
       // =================================================================
       progress(0.97, 'Fertig');
-      const rampH = window.RideTrack.rampH;
-      const ground = (x, z) => {
-        const q = nearRoad(x, z, 1);
-        if (q && q.dist < q.d + 1.0) {
-          const r = q.road, hw = r.w / 2;
-          if (q.d < hw + (r.town ? 2.05 : 1.7)) {
-            const a = r.pts[q.pi], along = (x - a.x) * a.tx + (z - a.z) * a.tz, b = r.pts[clamp(q.pi + (along >= 0 ? 1 : -1), 0, r.pts.length - 1)], seg = Math.hypot(b.x - a.x, b.z - a.z) || 1, h = lerp(a.h, b.h, clamp(Math.abs(along) / seg, 0, 1));
-            if (q.d < hw + 0.35) return { h, mu: 1.15, road: true, kerb: false };
-            if (r.town) return { h: h + 0.10 * sstep(hw + 0.1, hw + 0.6, q.d), mu: 1.1, road: true, kerb: true };      // Trottoir, Kante weich
-            return { h: h - 0.02 - 0.09 * sstep(hw + 0.35, hw + 1.7, q.d), mu: 0.95, road: false, off: true };                     // Bankett
-          }
-        }
-        const rh = rampH(x, z);
-        if (x > LOT.x0 && x < LOT.x1 && z > LOT.z0 && z < LOT.z1) return { h: 0.02 + rh, mu: 1.12, road: true, kerb: false };
-        const rough = N.n2(x / 2.2, z / 2.2) * 0.035 + N.n2(x / 0.9, z / 0.9) * 0.012;
-        return { h: terrainH(x, z) + rough, mu: townMask(x, z) > 0.5 ? 0.92 : 0.86, road: false, off: true };
-      };
+      const RAND = M.area.rand, ground = M.boden(K);
       const hitObstacle = (x, z) => {
         if (inCollider(x, z)) return true;
         const a = treeHash.get(hkey(Math.floor(x / 10), Math.floor(z / 10))); if (a) for (let k = 0; k < a.length; k += 3) if ((a[k] - x) ** 2 + (a[k + 1] - z) ** 2 < a[k + 2] ** 2 + 0.05) return true;
-        return x < X0 + 15 || x > X1 - 15 || z < Z0 + 15 || z > Z1 - 15;
+        return x < X0 + RAND || x > X1 - RAND || z < Z0 + RAND || z > Z1 - RAND;
       };
       const nearestRoadPoint = (x, z) => { let best = null, bd = 1e18; roads.forEach(r => r.pts.forEach((p, i) => { const d = (p.x - x) ** 2 + (p.z - z) ** 2; if (d < bd) { bd = d; best = { p, r, i }; } })); return best; };
 
@@ -825,7 +670,7 @@
       const update = (x, z, t) => {
         U.uT.value = t % 1000; const cam = camRef; if (cam) { camP.setFromMatrixPosition(cam.matrixWorld); cam.getWorldDirection(dirV); } else dirV.set(0, 0, 0);
         U.uCam.value.set(x, cam ? cam.position.y : 0, z); dress.update(x, z);
-        for (const m of tiles) { const c = m.userData.c, d = Math.max(0, Math.max(Math.abs(c.x - x), Math.abs(c.z - z)) - 70), k = d < 70 ? 0 : d < 260 || (m.userData.hasRoad && d < 360) ? 1 : d < 520 || m.userData.hasRoad ? 2 : 3; if (m.geometry !== m.userData.lods[k]) m.geometry = m.userData.lods[k]; }
+        for (const m of tiles) { const c = m.userData.c, d = Math.max(0, Math.max(Math.abs(c.x - x), Math.abs(c.z - z)) - 70), k = M.stufe ? M.stufe(d, m.userData.hasRoad) : d < 70 ? 0 : d < 260 || (m.userData.hasRoad && d < 360) ? 1 : d < 520 || m.userData.hasRoad ? 2 : 3; if (m.geometry !== m.userData.lods[k]) m.geometry = m.userData.lods[k]; }
         for (const m of stat) { const c = m.geometry.boundingSphere; m.visible = Math.hypot(c.center.x - x, c.center.z - z) - c.radius < m.userData.far; }
         // Nahe Bäume zusammenstellen: nur was vor der Kamera steht; Schatten auch von der Seite
         for (const e of nears) e.n = 0; shadow.n = 0; const R1 = NEAR + 1, c0 = Math.floor((x - 62) / 16), c1 = Math.floor((x + 62) / 16), d0 = Math.floor((z - 62) / 16), d1 = Math.floor((z + 62) / 16), hl = Math.hypot(dirV.x, dirV.z) || 1, fx = dirV.x / hl, fz = dirV.z / hl;
@@ -834,13 +679,13 @@
             if (al > -26 && shadow.n < shadow.cap) { shadow.a.array.set(vegArr.subarray(o, o + 4), shadow.n * 4); shadow.b.array.set(vegArr.subarray(o + 4, o + 8), shadow.n * 4); shadow.n++; } } }
         for (const e of nears.concat(shadow)) { e.q.instanceCount = e.n; const m = e.mesh; m.visible = e.n > 0; if (e.n) { e.a.clearUpdateRanges(); e.b.clearUpdateRanges(); e.a.addUpdateRange(0, e.n * 4); e.b.addUpdateRange(0, e.n * 4); e.a.needsUpdate = e.b.needsUpdate = true; } }
       };
-      const sp = roads[1].pts[150], spawn = { x: sp.x - sp.tz * 1.9, z: sp.z + sp.tx * 1.9, heading: Math.atan2(-sp.tz, sp.tx) };
+      const spawn = M.start(K);
       update(spawn.x, spawn.z, 0);
       progress(1, 'Bereit');
       return {
         group: world, ground, terrainH, hitObstacle, nearestRoadPoint, roads, spawn, sunDir, nearRoad, trk, lamps: dress.lamps, cover: dress.cover, wall: dress.wall, flow: dress.flow, update,
-        bounds: { x0: X0, z0: Z0, x1: X1, z1: Z1 }, passTop: hTop, townMask, otherRoad, plaza,
-        view: dirV, kit: { U, B, KIND, patch, rep, V_WP, F_VIS, G_MAP, statMat, SIGN, WIN, houses, parking, noiseAt, inCollider, tFol, tImpC }
+        bounds: { x0: X0, z0: Z0, x1: X1, z1: Z1, rand: M.area.rand }, passTop: trk.top, townMask, otherRoad, plaza: K.plaza,
+        view: dirV, map: M, kit: { U, B, KIND, patch, rep, V_WP, F_VIS, G_MAP, statMat, SIGN, WIN, houses, parking, noiseAt, inCollider, tFol, tImpC }
       };
     }
   };

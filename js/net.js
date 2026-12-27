@@ -16,7 +16,7 @@
    Alles, was ankommt, wird geprüft. Freie Texte gehen nicht übers Netz.
    ===================================================================== */
 window.Net = (function () {
-  const PROTO = 2, SLOTS = 8, MAX = 4, BASE = 'supermoto-pass-v' + PROTO + '-', KEY = 'fe501.mp';
+  const PROTO = 3, SLOTS = 8, MAX = 4, BASE = 'supermoto-pass-v' + PROTO + '-', KEY = 'fe501.mp';
   const LIB = { src: 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js', sri: 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu' };
   const OPT = { serialization: 'raw', reliable: true };
   const TEXT = {
@@ -37,7 +37,7 @@ window.Net = (function () {
 
   // ---------- Prüfen, was von aussen kommt ----------
   const int = (v, a, b) => Number.isInteger(v) && v >= a && v <= b, hexOk = (v, n) => typeof v === 'string' && v.length === n && /^[0-9a-f]+$/.test(v);
-  const bikeOk = id => typeof id === 'string' && id.length <= 24 && !!window.Bikes.get(id), STAT = ['lobby', 'laden', 'fahrt'];
+  const bikeOk = id => typeof id === 'string' && id.length <= 24 && !!window.Bikes.get(id), mapOk = id => typeof id === 'string' && id.length <= 24 && !!window.RideMaps.get(id), STAT = ['lobby', 'laden', 'fahrt'];
   const parse = d => { if (typeof d !== 'string' || d.length > 2000) return null; try { const m = JSON.parse(d); return m && typeof m === 'object' && !Array.isArray(m) && typeof m.t === 'string' ? m : null; } catch (e) { return null; } };
   const membersOk = l => { if (!Array.isArray(l) || !l.length || l.length > MAX) return null; const o = [], seen = new Set(); for (const q of l) { if (!Array.isArray(q) || !int(q[0], 0, MAX - 1) || seen.has(q[0]) || !bikeOk(q[1]) || !int(q[2], 0, 1) || !int(q[3], 0, 2)) return null; seen.add(q[0]); o.push({ id: q[0], bike: q[1], on: !!q[2], stat: STAT[q[3]] }); } return o; };
   /** Zählt Nachrichten: mehr als n pro Sekunde (mit Reserve) heisst zu viel */
@@ -83,14 +83,14 @@ window.Net = (function () {
   // HOST
   // ===================================================================
   function hostRoom(s) {
-    // s: { nr, seed, start, ride, salt, key, slot, tokens: {id: Ausweis}, members: [{id, bike}] }
+    // s: { nr, map, seed, start, ride, salt, key, slot, tokens: {id: Ausweis}, members: [{id, bike}] }
     const R = emitter({ role: 'host', id: 0, nr: s.nr, seed: s.seed, phase: s.phase || 'lobby', members: [], name: '', closed: false, online: true }), M = new Map(), conns = new Set(), peers = new Set(), airs = new Set(), fails = []; s.uid = s.uid || rnd(8);
     s.members.forEach(m => M.set(m.id, { id: m.id, bike: m.bike, stat: m.id ? 'laden' : 'lobby', conn: null, lane: null, seen: performance.now(), lost: m.id ? performance.now() : 0 }));
     const lockUntil = () => { const t = performance.now(); while (fails.length && t - fails[0] > 60000) fails.shift(); return fails.length >= 15; };
     const list = () => [...M.values()].sort((a, b) => a.id - b.id), wire = () => list().map(m => [m.id, m.bike, m.id === 0 || m.conn ? 1 : 0, STAT.indexOf(m.stat)]);
-    const info = () => ({ t: 'info', p: PROTO, u: s.uid, bike: M.get(0).bike, nr: s.nr, n: M.size, max: MAX, ph: R.phase === 'ride' ? 1 : 0 });
-    const save = () => store({ v: PROTO, role: 'host', phase: R.phase, uid: s.uid, nr: s.nr, seed: s.seed, start: s.start, ride: s.ride, salt: s.salt, key: s.key, slot: s.slot, tokens: s.tokens, members: list().map(m => ({ id: m.id, bike: m.bike })) });
-    const tell = () => { R.members = membersOk(wire()) || []; R.name = lobbyName({ bike: M.get(0).bike, nr: s.nr }); if (R.phase === 'ride') save(); const m = { t: 'room', ph: R.phase === 'ride' ? 1 : 0, nr: s.nr, m: wire() }, i = info(); conns.forEach(c => c.id ? send(c.conn, m) : c.hi && send(c.conn, i)); airs.forEach(a => a.poke()); R.emit('room'); };
+    const info = () => ({ t: 'info', p: PROTO, u: s.uid, bike: M.get(0).bike, map: s.map, nr: s.nr, n: M.size, max: MAX, ph: R.phase === 'ride' ? 1 : 0 });
+    const save = () => store({ v: PROTO, role: 'host', phase: R.phase, uid: s.uid, map: s.map, nr: s.nr, seed: s.seed, start: s.start, ride: s.ride, salt: s.salt, key: s.key, slot: s.slot, tokens: s.tokens, members: list().map(m => ({ id: m.id, bike: m.bike })) });
+    const tell = () => { R.members = membersOk(wire()) || []; R.name = lobbyName({ bike: M.get(0).bike, nr: s.nr }); if (R.phase === 'ride') save(); const m = { t: 'room', ph: R.phase === 'ride' ? 1 : 0, map: s.map, nr: s.nr, m: wire() }, i = info(); conns.forEach(c => c.id ? send(c.conn, m) : c.hi && send(c.conn, i)); airs.forEach(a => a.poke()); R.emit('room'); };
     /** Über den Umweg erreichbar sein; offen = in der Lobbyliste ausrufen */
     const air = (id, open_) => { const a = window.Relay.serve(id, accept, open_ ? info : null); airs.add(a); return a.ready.catch(() => { throw err('net'); }); }, down = () => { peers.forEach(p => p.destroy()); airs.forEach(a => a.stop()); airs.clear(); };
     const leave = (id, now) => { const m = M.get(id); if (!m || !id) return; if (m.conn) { const c = m.conn; m.conn = null; m.lane = null; c.id = null; } if (now || R.phase !== 'ride') { M.delete(id); delete s.tokens[id]; R.emit('left', id); } else m.lost = performance.now(); tell(); };
@@ -100,7 +100,7 @@ window.Net = (function () {
       m.lane = lane(c.conn, b => { if (M.get(id) !== m || m.conn !== c) return; m.seen = performance.now(); const u = new Uint8Array(b);
         if (u[0] === 20 && b.byteLength === 9) { const v = new DataView(new ArrayBuffer(17)); v.setUint8(0, 21); v.setFloat64(1, new DataView(b).getFloat64(1)); v.setFloat64(9, R.now()); push(m.lane, v.buffer); }      // Uhrenabgleich
         else if (u[0] === 1 && b.byteLength <= 96) { u[1] = id; M.forEach(o => { if (o.id && o.id !== id) push(o.lane, b); }); R.emit('lage', id, b); } });      // Lage eines Gastes: Absender eintragen, an die anderen weiterreichen
-      send(c.conn, { t: 'in', id, tok: s.tokens[id], ph: R.phase === 'ride' ? 1 : 0, nr: s.nr, seed: s.seed, start: s.start, ride: s.ride || '', m: wire() }); tell(); R.emit('came', id);
+      send(c.conn, { t: 'in', id, tok: s.tokens[id], ph: R.phase === 'ride' ? 1 : 0, map: s.map, nr: s.nr, seed: s.seed, start: s.start, ride: s.ride || '', m: wire() }); tell(); R.emit('came', id);
     };
     const onMsg = async (c, m) => {
       if (!m || R.closed) return;
@@ -137,12 +137,14 @@ window.Net = (function () {
     const wd = setInterval(() => { const t = performance.now(); M.forEach(m => { if (!m.id) return; if (m.conn && R.phase === 'ride' && t - m.seen > (m.stat === 'fahrt' ? 15000 : 90000)) shut(m.conn.conn), leave(m.id, false); else if (!m.conn && t - m.lost > 180000) leave(m.id, true); }); }, 2000);
     const base = Date.now() - performance.now(); R.now = () => Math.max(0, base + performance.now() - s.start); R.synced = true;
     R.setBike = id => { if (bikeOk(id) && M.get(0).bike !== id && R.phase === 'lobby') { M.get(0).bike = id; tell(); } };
+    R.setMap = id => { if (mapOk(id) && s.map !== id && R.phase === 'lobby') { s.map = id; tell(); } };
     R.setStat = k => { M.get(0).stat = k; tell(); };
     R.cast = buf => { M.forEach(m => { if (m.id) push(m.lane, buf); }); };
     R.send = (id, buf) => { const m = M.get(id); if (m) push(m.lane, buf); };
-    R.go = () => { if (R.phase === 'ride') return; R.phase = 'ride'; s.ride = rnd(12); s.start = Date.now(); s.slot = s.slot || 0; save(); conns.forEach(c => { if (c.id) send(c.conn, { t: 'go', ride: s.ride, start: s.start, m: wire() }); }); setTimeout(() => { R.closed = true; clearInterval(wd); down(); R.emit('go'); }, 500); };
+    R.go = () => { if (R.phase === 'ride') return; R.phase = 'ride'; s.ride = rnd(12); s.start = Date.now(); s.slot = s.slot || 0; save(); conns.forEach(c => { if (c.id) send(c.conn, { t: 'go', map: s.map, ride: s.ride, start: s.start, m: wire() }); }); setTimeout(() => { R.closed = true; clearInterval(wd); down(); R.emit('go'); }, 500); };
     R.leave = () => { if (R.closed) return; conns.forEach(c => { if (c.id) send(c.conn, { t: 'end' }); }); R.closed = true; clearInterval(wd); store(null); setTimeout(down, 250); };
     R.drop = () => { R.closed = true; clearInterval(wd); down(); };
+    Object.defineProperty(R, 'map', { get: () => s.map });
     tell(); return Object.assign(R, { _claim: claimAll, _room: room });
   }
 
@@ -150,10 +152,10 @@ window.Net = (function () {
   // GAST
   // ===================================================================
   function guestRoom(s, first) {
-    // s: { id, tok, nr, seed, start, ride, members, phase, bike }
+    // s: { id, tok, map, nr, seed, start, ride, members, phase, bike }
     const R = emitter({ role: 'gast', id: s.id, nr: s.nr, seed: s.seed, phase: s.phase, members: s.members, name: '', closed: false, online: !!first }); let conn = null, ch = null, peer = null, stat = 'lobby', seen = performance.now(), offs = [], off = null, pingT = null;
     const kill = ms => { const c = conn, p = peer; setTimeout(() => { if (c) shut(c); if (p) p.destroy(); }, ms); };
-    const save = () => store({ v: PROTO, role: 'gast', id: s.id, tok: s.tok, nr: s.nr, seed: s.seed, start: s.start, ride: s.ride, members: R.members.map(m => ({ id: m.id, bike: m.bike })), bike: s.bike });
+    const save = () => store({ v: PROTO, role: 'gast', id: s.id, tok: s.tok, map: s.map, nr: s.nr, seed: s.seed, start: s.start, ride: s.ride, members: R.members.map(m => ({ id: m.id, bike: m.bike })), bike: s.bike });
     const paint = () => { const h = R.members.find(m => m.id === 0); R.name = lobbyName({ bike: h ? h.bike : '', nr: s.nr }); }; paint();
     const end = code => { if (R.closed) return; R.closed = true; R.online = false; clearInterval(pingT); store(null); R.emit('end', code, TEXT[code]); kill(200); };
     // Uhr des Hosts: die schnellste Antwort der letzten Pings ist die genaueste
@@ -165,8 +167,8 @@ window.Net = (function () {
     };
     const onMsg = m => {
       if (!m || R.closed) return; seen = performance.now();
-      if (m.t === 'room') { const l = membersOk(m.m); if (!l) return; if (int(m.nr, 1, 99)) s.nr = R.nr = m.nr; R.members = l; paint(); if (s.phase === 'ride') save(); R.emit('room'); }
-      else if (m.t === 'go' && hexOk(m.ride, 24) && Number.isFinite(m.start) && s.phase === 'lobby') { const l = membersOk(m.m); if (l) R.members = l; s.ride = m.ride; s.start = m.start; s.phase = R.phase = 'ride'; save(); R.closed = true; kill(120); setTimeout(() => R.emit('go'), 250); }
+      if (m.t === 'room') { const l = membersOk(m.m); if (!l) return; if (int(m.nr, 1, 99)) s.nr = R.nr = m.nr; if (s.phase === 'lobby' && mapOk(m.map)) s.map = m.map; R.members = l; paint(); if (s.phase === 'ride') save(); R.emit('room'); }
+      else if (m.t === 'go' && hexOk(m.ride, 24) && Number.isFinite(m.start) && s.phase === 'lobby') { const l = membersOk(m.m); if (l) R.members = l; if (mapOk(m.map)) s.map = m.map; s.ride = m.ride; s.start = m.start; s.phase = R.phase = 'ride'; save(); R.closed = true; kill(120); setTimeout(() => R.emit('go'), 250); }
       else if (m.t === 'end') end(s.phase === 'ride' ? 'over' : 'gone'); else if (m.t === 'no' && m.w === 'twice') end('twice');
     };
     function lost() { const c = conn; if (!c || R.closed) return; conn = null; ch = null; shut(c); R.online = false; if (s.phase === 'ride') { R.emit('net', false, 'lost'); again(90000); } else end('lost'); }
@@ -203,6 +205,7 @@ window.Net = (function () {
     R.leave = () => { if (R.closed) return; send(conn, { t: 'bye' }); R.closed = true; clearInterval(pingT); store(null); kill(250); };
     R.drop = () => { R.closed = true; clearInterval(pingT); kill(0); };
     if (first) { peer = first.peer; wire(first.conn); hook(first.conn); if (s.phase === 'ride') save(); }
+    Object.defineProperty(R, 'map', { get: () => s.map });
     Object.defineProperty(R, 'way', { get: () => !conn ? '' : conn.relay ? 'umweg' : 'direkt' });
     return Object.assign(R, { _again: again });
   }
@@ -210,7 +213,7 @@ window.Net = (function () {
   // ===================================================================
   // LOBBYLISTE
   // ===================================================================
-  const infoOk = m => m.p === PROTO && hexOk(m.u, 16) && bikeOk(m.bike) && int(m.nr, 1, 99) && int(m.n, 1, MAX) && int(m.max, 1, MAX) && int(m.ph, 0, 1) ? { u: m.u, bike: m.bike, nr: m.nr, n: m.n, max: m.max, ride: !!m.ph } : null;
+  const infoOk = m => m.p === PROTO && hexOk(m.u, 16) && bikeOk(m.bike) && mapOk(m.map) && int(m.nr, 1, 99) && int(m.n, 1, MAX) && int(m.max, 1, MAX) && int(m.ph, 0, 1) ? { u: m.u, bike: m.bike, map: m.map, nr: m.nr, n: m.n, max: m.max, ride: !!m.ph } : null;
   /** Fragt laufend beide Wege ab. cb(liste, zustand) nach jeder Änderung */
   async function browse(cb) {
     safe(); const S = Array.from({ length: SLOTS }, (_, i) => ({ k: i + 1, conn: null, next: 0, info: null, wait: null })), far = new Map(); let peer = null, stop = false, round = 0, taken = null, shown = '';
@@ -252,8 +255,8 @@ window.Net = (function () {
             c = await window.Relay.dial(f.id, 10000).catch(() => { throw err('time'); }); let w = null; const lost = () => w && w.no(err('lost')); c.on('data', d => { const x = parse(d); if (x && w) w.msg(x); }); c.on('close', lost);
             try { m = await ask(c, pw, bike, x => { w = x; }); } catch (e) { shut(c); throw e; }
           }
-          const l = membersOk(m.m); if (!l || !int(m.id, 1, MAX - 1) || !hexOk(m.tok, 32) || !int(m.seed, 1, 2147483646) || !int(m.nr, 1, 99) || !Number.isFinite(m.start) || (m.ph ? !hexOk(m.ride, 24) : m.ride !== '')) { shut(c); throw err('ver'); }
-          taken = c; const p = c.relay ? null : peer; quit(); return guestRoom({ id: m.id, tok: m.tok, nr: m.nr, seed: m.seed, start: m.start, ride: m.ride, phase: m.ph ? 'ride' : 'lobby', members: l, bike }, { peer: p, conn: c });
+          const l = membersOk(m.m); if (!l || !int(m.id, 1, MAX - 1) || !hexOk(m.tok, 32) || !int(m.seed, 1, 2147483646) || !mapOk(m.map) || !int(m.nr, 1, 99) || !Number.isFinite(m.start) || (m.ph ? !hexOk(m.ride, 24) : m.ride !== '')) { shut(c); throw err('ver'); }
+          taken = c; const p = c.relay ? null : peer; quit(); return guestRoom({ id: m.id, tok: m.tok, map: m.map, nr: m.nr, seed: m.seed, start: m.start, ride: m.ride, phase: m.ph ? 'ride' : 'lobby', members: l, bike }, { peer: p, conn: c });
         } finally { joining = false; }
       }
     };
@@ -262,17 +265,19 @@ window.Net = (function () {
   return {
     MAX, SLOTS, text: c => TEXT[c] || TEXT.net, lobbyName, browse,
     /** Neue Lobby öffnen */
-    async host(pw, bike) {
-      safe(); const salt = rnd(16), R = hostRoom({ nr: 10 + Math.floor(Math.random() * 90), seed: 1 + Math.floor(Math.random() * 2147483645), start: Date.now(), ride: '', salt, key: await derive(pw, salt), slot: 0, tokens: {}, members: [{ id: 0, bike }] });
+    async host(pw, bike, map) {
+      safe(); const salt = rnd(16), R = hostRoom({ map: mapOk(map) ? map : window.RideMaps.id, nr: 10 + Math.floor(Math.random() * 90), seed: 1 + Math.floor(Math.random() * 2147483645), start: Date.now(), ride: '', salt, key: await derive(pw, salt), slot: 0, tokens: {}, members: [{ id: 0, bike }] });
       try { await R._claim(); } catch (e) { R.drop(); store(null); throw e.code ? e : err('net'); } return R;
     },
     /** Im Spiel: Raum aus der Sitzung wieder aufnehmen (null = alleine) */
     resume() {
-      const s = load(), ok = s && hexOk(s.ride, 24) && int(s.seed, 1, 2147483646) && int(s.nr, 1, 99) && Number.isFinite(s.start) && Array.isArray(s.members) && s.members.length && s.members.length <= MAX && s.members.every(m => m && int(m.id, 0, MAX - 1) && bikeOk(m.bike)); if (!ok) return null;
+      const s = load(), ok = s && hexOk(s.ride, 24) && mapOk(s.map) && int(s.seed, 1, 2147483646) && int(s.nr, 1, 99) && Number.isFinite(s.start) && Array.isArray(s.members) && s.members.length && s.members.length <= MAX && s.members.every(m => m && int(m.id, 0, MAX - 1) && bikeOk(m.bike)); if (!ok) return null;
       if (s.role === 'host') { if (!hexOk(s.key, 64) || !hexOk(s.salt, 32) || !s.tokens) return null; if (!hexOk(s.uid, 16)) s.uid = ''; const R = hostRoom(Object.assign(s, { phase: 'ride' })); setTimeout(async () => { R._room(); for (let k = 0; !R.closed; k++) { try { await R._claim(); break; } catch (e) { await sleep(8000 + k * 4000); } } }, 0); return R; }
       if (!int(s.id, 1, MAX - 1) || !hexOk(s.tok, 32) || !bikeOk(s.bike)) return null;
       const R = guestRoom(Object.assign(s, { phase: 'ride', members: s.members.map(m => ({ id: m.id, bike: m.bike, on: false, stat: 'laden' })) })); setTimeout(() => R._again(150000), 0); return R;
     },
+    /** Strecke der laufenden Sitzung, schon vor resume() bekannt */
+    map() { const s = load(); return s && mapOk(s.map) ? s.map : null; },
     forget: () => store(null)
   };
 })();

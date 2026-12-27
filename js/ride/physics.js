@@ -282,7 +282,7 @@
       const wall = world.wall && world.wall(S.x, S.z, S.y - cgy);
       if (wall) {
         const into = -(hx * wall.nx + hz * wall.nz); S.x += wall.nx * wall.pen; S.z += wall.nz * wall.pen;
-        if (into > 0) { const hit = into * av; if (hit > (pro ? 9 : 17)) { crash(wall.tunnel ? 'In die Tunnelwand' : 'In die Leitplanke'); return; }
+        if (into > 0) { const hit = into * av; if (hit > (pro ? 9 : 17)) { crash(wall.msg || (wall.tunnel ? 'In die Tunnelwand' : 'In die Leitplanke')); return; }
           const tx = wall.tx * Math.sign(hx * wall.tx + hz * wall.tz || 1), tz = wall.tz * Math.sign(hx * wall.tx + hz * wall.tz || 1); S.psi = Math.atan2(-(tz * 0.985 + wall.nz * 0.17), tx * 0.985 + wall.nx * 0.17); S.v *= 1 - Math.min(0.45, into * 0.55); S.scrape = Math.min(1, 0.4 + hit / 8); S.scrapeSide = Math.sign(-hz * wall.nx + hx * wall.nz) * -1; S.bump = Math.min(1, hit / 8); if (hit > 1.5) event('wall', { hit }); }
       }
 

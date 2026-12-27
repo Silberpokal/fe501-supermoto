@@ -187,7 +187,8 @@
       rnd = seed ? seeded(seed) : Math.random;
       const root = new THREE.Group(); scene.add(root);
       const roads = world.roads, pass = roads[0], trk = world.trk, kit = world.kit, B = kit.B, SIGN = kit.SIGN;
-      const town = roads.filter(r => r.town), main = town[0], side = town.slice(1);
+      const NET = trk.netz || null;                                                          // echtes Strassennetz mit Kreuzungen; ohne: Rundkurs Pass und Dorf
+      const town = NET ? [] : roads.filter(r => r.town), main = NET ? roads[NET.haupt] : town[0], side = town.slice(1);
 
       // ---------- Strassen: Bogenlänge + Position entlang der Strasse ----------
       roads.forEach((r, i) => { r.ri = i; r.cum = [0]; for (let k = 1; k < r.pts.length; k++) r.cum.push(r.cum[k - 1] + Math.hypot(r.pts[k].x - r.pts[k - 1].x, r.pts[k].z - r.pts[k - 1].z)); r.len = r.cum[r.cum.length - 1]; });
@@ -197,20 +198,22 @@
         while (i < n - 2 && r.cum[i + 1] < d) i++; while (i > 0 && r.cum[i] > d) i--;
         const a = r.pts[i], b = r.pts[Math.min(n - 1, i + 1)], f = clamp((d - r.cum[i]) / ((r.cum[i + 1] - r.cum[i]) || 1), 0, 1);
         let tx = lerp(a.tx, b.tx, f), tz = lerp(a.tz, b.tz, f); const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
-        const res = o || {}; res.i = i; res.x = lerp(a.x, b.x, f); res.z = lerp(a.z, b.z, f); res.h = lerp(a.h, b.h, f); res.tx = tx; res.tz = tz; return res;
+        const res = o || {}; res.i = i; res.x = lerp(a.x, b.x, f); res.z = lerp(a.z, b.z, f); res.h = lerp(a.h, b.h, f); res.tx = tx; res.tz = tz; if (a.b !== undefined) res.b = lerp(a.b, b.b, f); return res;
       }
       // Einmündungen: Ende einer Nebenstrasse -> Stelle auf der anderen Strasse
-      const joints = [];
+      const joints = NET ? NET.joints : [];
       side.forEach(r => [0, 1].forEach(e => { const p = r.pts[e ? r.pts.length - 1 : 0]; let b = null, bd = 11; town.forEach(q => { if (q !== r) q.pts.forEach((w, i) => { const d = Math.hypot(w.x - p.x, w.z - p.z); if (d < bd) { bd = d; b = { road: r, end: e, to: q, d: q.cum[i] }; } }); }); if (b) joints.push(b); }));
       const jointOf = (r, e) => joints.find(j => j.road === r && j.end === e);
 
       // ---------- Kehren der Passstrasse finden ----------
       const P = pass.pts, hp = [], T0 = trk.tunnel, G0 = trk.gallery;
-      for (let i = 22; i < P.length - 22; i++) { const a = P[i - 22], b = P[i + 22], ang = Math.acos(clamp(a.tx * b.tx + a.tz * b.tz, -1, 1)); if (ang > 0.95) { const last = hp[hp.length - 1]; if (last && i - last.i < 60) { if (ang > last.ang) { last.i = i; last.ang = ang; } } else hp.push({ i, ang }); } }
-      hp.forEach((k, n) => { const a = P[k.i - 22], b = P[k.i + 22], p = P[k.i], mx = (a.x + b.x) / 2 - p.x, mz = (a.z + b.z) / 2 - p.z, l = Math.hypot(mx, mz) || 1; k.ix = mx / l; k.iz = mz / l; k.no = n + 1; k.d = pass.cum[k.i]; });
+      if (NET) roads.forEach(r => { if (r.rang > 2) return; const Q = r.pts; let last = null; for (let i = r.von + 26; i < r.bis - 26; i++) { const a = Q[i - 22], b = Q[i + 22], ang = Math.acos(clamp(a.tx * b.tx + a.tz * b.tz, -1, 1)); if (ang < 0.62 || Q[i].ort || joints.some(j => (j.to === r && Math.abs(j.d - r.cum[i]) < 24))) continue; if (last && i - last.i < 60) { if (ang > last.ang) { last.i = i; last.ang = ang; } } else hp.push(last = { i, ang, r }); } });
+      else for (let i = 22; i < P.length - 22; i++) { const a = P[i - 22], b = P[i + 22], ang = Math.acos(clamp(a.tx * b.tx + a.tz * b.tz, -1, 1)); if (ang > 0.95) { const last = hp[hp.length - 1]; if (last && i - last.i < 60) { if (ang > last.ang) { last.i = i; last.ang = ang; } } else hp.push({ i, ang }); } }
+      hp.forEach((k, n) => { const r = k.r = k.r || pass, P = r.pts, a = P[k.i - 22], b = P[k.i + 22], p = P[k.i], mx = (a.x + b.x) / 2 - p.x, mz = (a.z + b.z) / 2 - p.z, l = Math.hypot(mx, mz) || 1; k.ix = mx / l; k.iz = mz / l; k.no = n + 1; k.d = r.cum[k.i]; });
+      const ortBei = p => NET.orte.reduce((a, b) => (b[1] - p.x) ** 2 + (b[2] - p.z) ** 2 < (a[1] - p.x) ** 2 + (a[2] - p.z) ** 2 ? b : a)[0], woK = (k, alt) => NET ? `bei ${ortBei(k.r.pts[k.i])}` : `${alt} Kehre ${k.no}`;
       // Faire Stelle: nicht im Tunnel, in der Galerie oder in der Landezone einer Sprungkuppe
-      const fair = d => { const i = at(pass, d).i; if (d < 60 || d > pass.len - 60) return false; if ((i > T0.i0 - 45 && i < T0.i1 + 45) || (i > G0.i0 - 45 && i < G0.i1 + 45)) return false; return !trk.jumps.some(j => Math.abs(i - j.i) < 75); };
-      const fairD = (a, b) => { for (let k = 0; k < 60; k++) { const d = rr(a, b); if (fair(d)) return d; } return null; };
+      const fair = (d, r = pass) => { const i = at(r, d).i; if (NET) return i > r.von + 45 && i < r.bis - 45 && !r.pts[i].ort && !joints.some(j => j.to === r && Math.abs(j.d - d) < 32); if (d < 60 || d > pass.len - 60) return false; if ((i > T0.i0 - 45 && i < T0.i1 + 45) || (i > G0.i0 - 45 && i < G0.i1 + 45)) return false; return !trk.jumps.some(j => Math.abs(i - j.i) < 75); };
+      const fairD = (a, b, r = pass) => { for (let k = 0; k < 60; k++) { const d = rr(a, b); if (fair(d, r)) return d; } return null; };
 
       // ---------- Zeichnen: je Art ein Netz mit Kopien ----------
       const U = kit.U, lifeMat = kit.patch(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), sh => {
@@ -274,7 +277,35 @@
       // Auf eine andere Strasse wechseln; der kleine Versatz wird weich ausgeglichen
       const _w = {};
       function route(v, road, d, dir) { v.road = road; v.d = clamp(d, 0.5, road.len - 0.5); v.dir = dir; v.o.i = null; const p = at(road, v.d, _w); _w.i = null; const fx = p.tx * dir, fz = p.tz * dir, l = laneOf(v, road), nx = p.x - fz * l, nz = p.z + fx * l; v.ox = v.x - nx; v.oz = v.z - nz; if (Math.hypot(v.ox, v.oz) > 14) v.ox = v.oz = 0; let da = Math.atan2(-v.fz, v.fx) - Math.atan2(-fz, fx); v.oa = Math.atan2(Math.sin(da), Math.cos(da)); v.turned = 3; }
+      // Netz: Kreuzungen als Knoten, Strassenstücke als Kanten. Sackgassen fallen weg, am Kartenrand wird vor der Abschrankung gewendet
+      const kanten = []; if (NET) {
+        const Kn = [], st = roads.map(() => []), knoten = (x, z) => { let k = Kn.find(q => !q.wende && Math.hypot(q.x - x, q.z - z) < 7); if (!k) Kn.push(k = { x, z, aus: [] }); return k; };
+        joints.forEach(j => { if (j.road.rang > 3 || j.to.rang > 3) return; const p = at(j.to, j.d, {}), k = knoten(p.x, p.z); st[j.to.ri].push({ k, d: j.d }); st[j.road.ri].push({ k, d: j.end ? j.road.len : 0 }); });
+        roads.forEach(r => { const S = st[r.ri], a = r.von > 4, b = r.bis < r.pts.length - 5, da = r.cum[r.von], db = r.cum[r.bis]; if (r.rang > 3) return; if (r.rang < 2) [[a, da], [b, db]].forEach(([rand, d]) => { if (!rand) return; const p = at(r, d, {}), k = { x: p.x, z: p.z, aus: [], wende: true }; Kn.push(k); S.push({ k, d }); });
+          const L = S.filter(q => (!a || q.d >= da) && (!b || q.d <= db)).sort((u, v) => u.d - v.d); for (let i = 1; i < L.length; i++) if (L[i].k !== L[i - 1].k) { const e = { road: r, a: L[i - 1], b: L[i], da: true }; kanten.push(e); e.a.k.aus.push(e); e.b.k.aus.push(e); } });
+        for (let weg = true; weg;) { weg = false; kanten.forEach(e => { if (e.da) for (const k of [e.a.k, e.b.k]) if (!k.wende && k.aus.filter(q => q.da).length < 2) { e.da = false; weg = true; } }); }
+        for (let i = kanten.length - 1; i >= 0; i--) if (!kanten[i].da) kanten.splice(i, 1); Kn.forEach(k => { k.aus = k.aus.filter(e => e.da); });
+      }
+      const kanteBei = (road, d) => { let b = null, bd = 1e9; for (const e of kanten) if (e.road === road) { const q = Math.max(e.a.d - d, d - e.b.d, 0); if (q < bd) { bd = q; b = e; } } return b; };
+      /** Fahrzeug im Netz: nächste Kante wählen, an der Kreuzung abbiegen; gibt die erlaubte Geschwindigkeit zurück */
+      function netzFahrt(v) {
+        let e = v.kante; if (!e || e.road !== v.road || v.d < e.a.d - 2 || v.d > e.b.d + 2) { e = v.kante = kanteBei(v.road, v.d); v.next = null; } if (!e) return 3;
+        const z = v.dir > 0 ? e.b : e.a, rest = (z.d - v.d) * v.dir;
+        if (rest < 34 && (!v.next || v.next.dir0 !== v.dir)) {
+          let O = z.k.aus.filter(q => q !== e && !(v.type === 'bus' && q.road.rang > 2)); if (!O.length || z.k.wende) O = [e];
+          const g = O.map(q => [4, 3.4, 2.4, 0.5][q.road.rang] * (q.road === v.road ? 1.7 : 1)); let u = rnd() * g.reduce((a, b) => a + b, 0), i = 0; while (i < O.length - 1 && (u -= g[i]) > 0) i++;
+          const q = O[i], ab = q === e ? (v.dir > 0 ? q.b : q.a) : q.a.k === z.k ? q.a : q.b; v.next = { e: q, d: ab.d, dir: q === e ? -v.dir : ab === q.a ? 1 : -1, dir0: v.dir };
+        }
+        if (rest < (v.next && v.next.e.road !== v.road ? 2.5 : 0.5) && v.next) { const q = v.next; v.next = null; v.kante = q.e; if (q.e.road !== v.road || q.dir !== v.dir) route(v, q.e.road, q.d + q.dir * (q.e.road !== v.road ? 2.5 : 1), q.dir); }
+        else if (v.next && (v.next.e.road !== v.road || v.next.dir !== v.dir)) return Math.max(2.6, 3.4 + rest * 0.42);
+        return 40;
+      }
+      const netzPlatz = (minD, max = 2) => { const L = kanten.filter(e => e.road.rang <= max), G = L.reduce((s, e) => s + e.b.d - e.a.d, 0); let b = null; for (let k = 0; k < 40; k++) { let u = rnd() * G, e = L[0]; for (const q of L) { e = q; if ((u -= q.b.d - q.a.d) <= 0) break; } const d = clamp(e.b.d + u, e.a.d + 1, e.b.d - 1), p = at(e.road, d); b = { road: e.road, d }; if ((p.x - world.spawn.x) ** 2 + (p.z - world.spawn.z) ** 2 > minD * minD && !vehicles.some(v => v.road === e.road && Math.abs(v.d - d) < 14)) break; } return b; };
+      const setz = (v, minD, max) => { const p = netzPlatz(minD, max); v.road = p.road; v.d = p.d; return v; };
+      // Innerorts-Abschnitt einer Strasse [von, bis] in Metern
+      const innerorts = r => { let b = null; for (let i = r.von; i < r.bis;) { if (!r.pts[i].ort) { i++; continue; } let j = i; while (j < r.bis && r.pts[j].ort) j++; if (!b || j - i > b[1] - b[0]) b = [i, j]; i = j + 1; } return b && b[1] - b[0] > 60 ? [r.cum[b[0]] + 6, r.cum[b[1]] - 6] : null; };
       function atEnd(v) {
+        if (NET) return;
         const e = v.dir > 0 ? 1 : 0;
         if (v.road === pass) return route(v, main, e ? 1 : main.len - 1, v.dir);                                    // Rundkurs: Pass -> Dorf -> Pass
         if (v.road === main) return v.dom === 'town' && rnd() < 0.7 ? route(v, main, e ? main.len - 1 : 1, -v.dir) : route(v, pass, e ? 1 : pass.len - 1, v.dir);
@@ -285,24 +316,27 @@
       const today = [], hpUse = shuffle(hp.slice());
       const ev = { cowsRoad: rnd() < 0.7, gravel: rnd() < 0.65, fans: rnd() < 0.8, works: rnd() < 0.5, bikes: rnd() < 0.75, bus: rnd() < 0.6, tractor: rnd() < 0.6, gliders: rnd() < 0.8, camera: rnd() < 0.85 };
       const passTraffic = ['car', 'car', 'car', 'car', 'van', 'moto', 'moto']; if (ev.bus) passTraffic.push('bus'); if (ev.tractor) passTraffic.push('tractor');
-      passTraffic.forEach(t => { const v = addVehicle(t, pass, 0, rnd() < 0.5 ? 1 : -1); v.dom = 'pass'; v.d = farFrom(pass, world.spawn, 120); });
-      if (ev.bikes) { const n = 2 + Math.floor(rnd() * 3), d0 = rr(500, pass.len * 0.45); for (let k = 0; k < n; k++) { const v = addVehicle('cyclist', pass, d0 - k * 4.5, 1); v.dom = 'pass'; v.group = true; } today.push(`${n} Velofahrer am Aufstieg`); }
-      if (ev.bus) today.push('Linienbus am Pass'); if (ev.tractor) today.push('Traktor unterwegs');
-      ['car', 'car', 'car', 'car', 'van', 'car'].forEach((t, k) => { const r = k < 3 ? main : pick(side), v = addVehicle(t, r, 0, rnd() < 0.5 ? 1 : -1); v.dom = 'town'; v.vmax = Math.min(v.vmax, rr(10.5, 13)); v.d = farFrom(r, world.spawn, 40); });
+      if (NET) passTraffic.concat(['car', 'car', 'car', 'van', 'car', 'car']).forEach((t, k) => setz(addVehicle(t, pass, 0, rnd() < 0.5 ? 1 : -1), 90, k > 9 ? 3 : 2).dom = 'netz');
+      else passTraffic.forEach(t => { const v = addVehicle(t, pass, 0, rnd() < 0.5 ? 1 : -1); v.dom = 'pass'; v.d = farFrom(pass, world.spawn, 120); });
+      if (ev.bikes) { const n = 2 + Math.floor(rnd() * 3), d0 = NET ? rr(pass.cum[pass.von] + 80, pass.cum[pass.bis] - 80) : rr(500, pass.len * 0.45); for (let k = 0; k < n; k++) { const v = addVehicle('cyclist', pass, d0 - k * 4.5, 1); v.dom = NET ? 'netz' : 'pass'; v.group = true; } today.push(NET ? `${n} Velofahrer unterwegs` : `${n} Velofahrer am Aufstieg`); }
+      if (ev.bus) today.push(NET ? 'Linienbus unterwegs' : 'Linienbus am Pass'); if (ev.tractor) today.push('Traktor unterwegs');
+      if (!NET) ['car', 'car', 'car', 'car', 'van', 'car'].forEach((t, k) => { const r = k < 3 ? main : pick(side), v = addVehicle(t, r, 0, rnd() < 0.5 ? 1 : -1); v.dom = 'town'; v.vmax = Math.min(v.vmax, rr(10.5, 13)); v.d = farFrom(r, world.spawn, 40); });
 
       // ---------- Parkierte Autos: Dorfplatz, Garagenplätze, Berghaus, Gassenrand ----------
       const _yaw = p => Math.atan2(-p.tz, p.tx);
-      const park = (x, z, yaw) => { if ((x - world.spawn.x) ** 2 + (z - world.spawn.z) ** 2 < 400) return; for (const o of dyn) if (o.type === 'parked' && (o.x - x) ** 2 + (o.z - z) ** 2 < 5) return; const q = world.nearRoad(x, z, 1); if (q && q.d < q.road.w / 2 + 0.9) return; const g = holder(x, world.ground(x, z).h, z, yaw), v = rnd() < 0.12; item(v ? 'van' : rnd() < 0.45 ? 'kombi' : 'car', { g, ca: v ? 0xe4e4e0 : pick(carColors), far: 300 }); dyn.push({ type: 'parked', x, z, fx: Math.cos(yaw), fz: -Math.sin(yaw), hl: v ? 2.5 : 2.1, hw: 0.9 }); };
-      for (let k = 0; k < 6; k++) if (rnd() < 0.7) park(world.plaza.x - 8 + k * 2.75, world.plaza.z + 7.2, PI / 2 + (rnd() < 0.3 ? PI : 0));
+      const park = (x, z, yaw) => { if ((x - world.spawn.x) ** 2 + (z - world.spawn.z) ** 2 < 400) return; for (const o of dyn) if (o.type === 'parked' && (o.x - x) ** 2 + (o.z - z) ** 2 < 5) return; const q = world.nearRoad(x, z, 1); if (q && q.d < q.road.w / 2 + (NET ? 2.4 : 0.9)) return; const g = holder(x, world.ground(x, z).h, z, yaw), v = rnd() < 0.12; item(v ? 'van' : rnd() < 0.45 ? 'kombi' : 'car', { g, ca: v ? 0xe4e4e0 : pick(carColors), far: 300 }); dyn.push({ type: 'parked', x, z, fx: Math.cos(yaw), fz: -Math.sin(yaw), hl: v ? 2.5 : 2.1, hw: 0.9 }); };
+      if (NET) NET.stell.forEach(p => { if (rnd() < 0.42 && !world.hitObstacle(p.x, p.z) && !world.ground(p.x, p.z).road && world.nearRoad(p.x, p.z, 1)) park(p.x, p.z, p.yaw + PI / 2 + (rnd() < 0.5 ? PI : 0)); });
+      else for (let k = 0; k < 6; k++) if (rnd() < 0.7) park(world.plaza.x - 8 + k * 2.75, world.plaza.z + 7.2, PI / 2 + (rnd() < 0.3 ? PI : 0));
       kit.parking.forEach(p => { for (let k = 0; k < 5; k++) if (rnd() < 0.6) { const q = world.nearRoad(p.x, p.z, 4), t = q ? _yaw(q.p) : 0, dx = p.x - (q ? q.p.x : p.x), dz = p.z - (q ? q.p.z : p.z), l = Math.hypot(dx, dz) || 1, a = -9 + k * 3; park(p.x + dx / l * 3.5 + Math.cos(t) * a, p.z + dz / l * 3.5 - Math.sin(t) * a, Math.atan2(dz / l, -dx / l)); } });
       kit.houses.forEach(h => { if (h.type !== 'heim' || rnd() < 0.4) return; const c = Math.cos(h.yaw), s = Math.sin(h.yaw), u = -h.w / 2 - 1.9, w = h.d / 2 - 0.2, x = h.x + u * c + w * s, z = h.z - u * s + w * c; if (!world.hitObstacle(x + 2.4 * s, z + 2.4 * c)) park(x + 1.6 * s, z + 1.6 * c, h.yaw - PI / 2 + (rnd() < 0.5 ? PI : 0)); });
       side.forEach(r => { for (let k = 0; k < 3; k++) { const d = rr(22, r.len - 22), p = at(r, d), lat = -(r.w / 2 + 1.18), x = p.x - p.tz * lat, z = p.z + p.tx * lat; if (world.otherRoad(x, z, r.ri) > 9) park(x, z, _yaw(p) + PI); } });
 
       // ---------- Fussgänger ----------
       const peds = [];
-      for (let k = 0; k < 26; k++) { const r = rnd() < 0.6 ? main : pick(side); peds.push({ it: human(0, 0, 0, 0), r, d: rr(5, r.len - 5), dir: rnd() < 0.5 ? 1 : -1, side: r === main ? (rnd() < 0.5 ? 1 : -1) : 1, sp: rr(1.0, 1.5), stopT: 0, dodge: 0, dodgeV: 0, amp: 0, o: {}, off: rr(-0.35, 0.35) }); }
+      if (NET) { const G = roads.filter(r => r.rang <= 3).map(r => ({ r, b: innerorts(r) })).filter(g => g.b), H = G.filter(g => g.r === main || g.r.rang < 3); for (let k = 0; k < 24 && G.length; k++) { const g = rnd() < 0.6 && H.length ? pick(H) : pick(G); peds.push({ it: human(0, 0, 0, 0), r: g.r, lo: g.b[0], hi: g.b[1], d: rr(g.b[0], g.b[1]), dir: rnd() < 0.5 ? 1 : -1, side: g.r.geh[1] && !g.r.geh[-1] ? 1 : g.r.geh[-1] && !g.r.geh[1] ? -1 : rnd() < 0.5 ? 1 : -1, sp: rr(1.0, 1.5), stopT: 0, dodge: 0, dodgeV: 0, amp: 0, o: {}, off: rr(-0.2, 0.2) }); } }
+      else for (let k = 0; k < 26; k++) { const r = rnd() < 0.6 ? main : pick(side); peds.push({ it: human(0, 0, 0, 0), r, d: rr(5, r.len - 5), dir: rnd() < 0.5 ? 1 : -1, side: r === main ? (rnd() < 0.5 ? 1 : -1) : 1, sp: rr(1.0, 1.5), stopT: 0, dodge: 0, dodgeV: 0, amp: 0, o: {}, off: rr(-0.35, 0.35) }); }
       // Leute auf dem Dorfplatz, die einfach dastehen und reden
-      for (let g = 0; g < 3; g++) { const x = world.plaza.x + rr(-11, 11), z = world.plaza.z + rr(-7, 3); if (world.hitObstacle(x, z)) continue; const n = 2 + Math.floor(rnd() * 2); for (let k = 0; k < n; k++) { const a = k / n * 2 * PI + rr(-0.3, 0.3), px = x + Math.cos(a) * 0.62, pz = z + Math.sin(a) * 0.62; human(px, world.terrainH(px, pz), pz, Math.atan2(Math.sin(a), -Math.cos(a)), { an: [0, 0, 0, rr(0, 6)] }); } }
+      for (let g = 0; g < (NET ? 7 : 3); g++) { const st = NET && pick(NET.stell), x = NET ? st.x + rr(-4, 4) : world.plaza.x + rr(-11, 11), z = NET ? st.z + rr(-4, 4) : world.plaza.z + rr(-7, 3); if (world.hitObstacle(x, z)) continue; if (NET && (world.ground(x, z).road || dyn.some(o => (o.x - x) ** 2 + (o.z - z) ** 2 < 12))) continue; const n = 2 + Math.floor(rnd() * 2); for (let k = 0; k < n; k++) { const a = k / n * 2 * PI + rr(-0.3, 0.3), px = x + Math.cos(a) * 0.62, pz = z + Math.sin(a) * 0.62; human(px, world.terrainH(px, pz), pz, Math.atan2(Math.sin(a), -Math.cos(a)), { an: [0, 0, 0, rr(0, 6)] }); } }
 
       // ---------- Kühe ----------
       const cows = [], herdA = rnd() < 0.5;
@@ -313,70 +347,70 @@
         const it = item('kuh', { g, ca: spot ? 0xd9d2c4 : pick([0x6b4327, 0x7d5636, 0x5a4a3c, 0x8a6a48]), cb: spot ? pick([0x15130f, 0x4a2816]) : 0x3f2a1a, cc: spot ? [1, 0, rnd()] : [0, 0, 0], scale: rr(0.92, 1.06), far: 330, an: [0, 0, 1, rr(0, 6)] });
         const c = { g, it, x, z, yaw, t: rnd() * 10, state: 'graze', walkT: 0, type: 'cow', hl: 1.15, hw: 0.45, fx: Math.cos(yaw), fz: -Math.sin(yaw), amp: 0 }; cows.push(c); dyn.push(c); return c;
       }
-      for (let h = 0; h < 5; h++) {
-        const d = h < 2 ? rr(60, 560) : rr(pass.len * 0.12, pass.len * 0.95), p = at(pass, d), sd = rnd() < 0.5 ? 1 : -1, off = rr(18, 38), cx = p.x - p.tz * off * sd, cz = p.z + p.tx * off * sd, n = 4 + Math.floor(rnd() * 5);
-        for (let k = 0; k < n; k++) { const x = cx + rr(-14, 14), z = cz + rr(-14, 14); if (meadowOK(x, z) && !cows.some(c => (c.x - x) ** 2 + (c.z - z) ** 2 < 9)) cowAt(x, z, rr(0, 6.28)); }
+      for (let h = 0; h < (NET ? 7 : 5); h++) {
+        const w = NET ? pick(roads.filter(r => r.rang <= 5 && r.len > 300)) : pass, d = NET ? rr(w.cum[w.von] + 30, w.cum[w.bis] - 30) : h < 2 ? rr(60, 560) : rr(pass.len * 0.12, pass.len * 0.95), p = at(w, d), sd = rnd() < 0.5 ? 1 : -1, off = rr(18, 38); if (NET && p.i !== undefined && w.pts[p.i].ort) continue; const cx = p.x - p.tz * off * sd, cz = p.z + p.tx * off * sd, n = 4 + Math.floor(rnd() * 5);
+        for (let k = 0; k < n; k++) { const x = cx + rr(-14, 14), z = cz + rr(-14, 14); if (meadowOK(x, z) && !(NET && NET.wald(x, z)) && !cows.some(c => (c.x - x) ** 2 + (c.z - z) ** 2 < 9)) cowAt(x, z, rr(0, 6.28)); }
       }
       let roadCows = null;
       if (ev.cowsRoad && hpUse.length > 2) {
-        const k = hpUse.shift(), d = k.d + rr(45, 75);
-        if (fair(d)) {
-          const p = at(pass, d); roadCows = { d, x: p.x, z: p.z, list: [] };
-          for (let j = 0; j < 3 + Math.floor(rnd() * 2); j++) { const pp = at(pass, d + j * 3.4), lat = rr(-2.2, 2.2), c = cowAt(pp.x - pp.tz * lat, pp.z + pp.tx * lat, _yaw(pp) + rr(1.1, 2.0) * (rnd() < 0.5 ? 1 : -1)); c.onRoad = true; c.g.position.y = world.ground(c.x, c.z).h; roadCows.list.push(c); }
-          warn(d - 110, 1, SIGN.wCow); warn(d + 130, -1, SIGN.wCow); today.push(`Kühe auf der Strasse nach Kehre ${k.no}`);
+        const k = hpUse.shift(), d = k.d + rr(45, 75), r = k.r;
+        if (fair(d, r)) {
+          const p = at(r, d); roadCows = { d, x: p.x, z: p.z, list: [] };
+          for (let j = 0; j < 3 + Math.floor(rnd() * 2); j++) { const pp = at(r, d + j * 3.4), lat = rr(-2.2, 2.2), c = cowAt(pp.x - pp.tz * lat, pp.z + pp.tx * lat, _yaw(pp) + rr(1.1, 2.0) * (rnd() < 0.5 ? 1 : -1)); c.onRoad = true; c.g.position.y = world.ground(c.x, c.z).h; roadCows.list.push(c); }
+          warn(d - 110, 1, SIGN.wCow, r); warn(d + 130, -1, SIGN.wCow, r); today.push(`Kühe auf der Strasse ${woK(k, 'nach')}`);
         }
       }
       // Warndreieck am Strassenrand; dir = Fahrtrichtung, für die es gilt
-      function warn(d, dir, cell) { const p = at(pass, clamp(d, 5, pass.len - 5)), l = (pass.w / 2 + 1.0) * dir, x = p.x - p.tz * l, z = p.z + p.tx * l, y = Math.min(world.terrainH(x, z), p.h); B.at(x, z); B.post(x, y, z, p.h + 2.1 - y); B.sign([x - p.tx * 0.05 * dir, p.h + 1.8, z - p.tz * 0.05 * dir], _yaw(p) + (dir > 0 ? PI : 0), 0.95, 0.95, cell, 'tri'); }
+      function warn(d, dir, cell, r = pass) { const p = at(r, clamp(d, 5, r.len - 5)), l = (r.w / 2 + 1.0) * dir, x = p.x - p.tz * l, z = p.z + p.tx * l, y = Math.min(world.terrainH(x, z), p.h); B.at(x, z); B.post(x, y, z, p.h + 2.1 - y); B.sign([x - p.tx * 0.05 * dir, p.h + 1.8, z - p.tz * 0.05 * dir], _yaw(p) + (dir > 0 ? PI : 0), 0.95, 0.95, cell, 'tri'); }
 
       // ---------- Rollsplitt in einer Kehre ----------
       let gravel = null; const baseGround = world.ground;
       if (ev.gravel && hpUse.length) {
-        const k = hpUse.shift(), d0 = k.d - 28, d1 = k.d + 22; gravel = { road: pass, i0: pass.cum.findIndex(c => c >= d0), i1: pass.cum.findIndex(c => c >= d1), k };
+        const k = hpUse.shift(), r = k.r, P = r.pts, d0 = k.d - 28, d1 = k.d + 22; gravel = { road: r, P, i0: r.cum.findIndex(c => c >= d0), i1: r.cum.findIndex(c => c >= d1), k };
         const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d'); for (let n = 0; n < 3600; n++) { const s = rnd() * 2.4 + 0.6, u = 120 + rnd() * 70, x = rnd() * 256, y = rnd() * 256; g.fillStyle = 'rgba(20,18,16,.5)'; g.fillRect(x + 0.7, y + 0.8, s, s); g.fillStyle = `rgba(${u | 0},${u * 0.95 | 0},${u * 0.86 | 0},1)`; g.fillRect(x, y, s, s); }
         const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 4;
-        const pos = [], uv = [], idx = [], col = [], w = pass.w * 0.42, prof = [[-1.15, 0], [-0.6, 0.85], [0, 0.4], [0.6, 0.85], [1.15, 0]];
-        for (let i = gravel.i0; i <= gravel.i1; i++) { const p = P[i], off = Math.sin((i - gravel.i0) * 0.2) * 0.5, f = clamp(Math.min(i - gravel.i0, gravel.i1 - i) / 9, 0, 1); prof.forEach(([s, a]) => { pos.push(p.x - p.tz * (w * s + off), p.h + 0.045, p.z + p.tx * (w * s + off)); uv.push(s * 2.1, i * 0.55); col.push(1, 1, 1, a * f); }); if (i > gravel.i0) for (let q = 0; q < 4; q++) { const b = (i - gravel.i0) * 5 + q, a = b - 5; idx.push(a, a + 1, b, b, a + 1, b + 1); } }
+        const pos = [], uv = [], idx = [], col = [], w = r.w * 0.42, prof = [[-1.15, 0], [-0.6, 0.85], [0, 0.4], [0.6, 0.85], [1.15, 0]];
+        for (let i = gravel.i0; i <= gravel.i1; i++) { const p = P[i], off = Math.sin((i - gravel.i0) * 0.2) * 0.5, f = clamp(Math.min(i - gravel.i0, gravel.i1 - i) / 9, 0, 1); prof.forEach(([s, a]) => { pos.push(p.x - p.tz * (w * s + off), p.h + (NET ? p.b * (w * s + off) + 0.02 : 0) + 0.045, p.z + p.tx * (w * s + off)); uv.push(s * 2.1, i * 0.55); col.push(1, 1, 1, a * f); }); if (i > gravel.i0) for (let q = 0; q < 4; q++) { const b = (i - gravel.i0) * 5 + q, a = b - 5; idx.push(a, a + 1, b, b, a + 1, b + 1); } }
         const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gg.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); gg.setIndex(idx); gg.computeVertexNormals();
         const gm = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ map: tex, transparent: true, vertexColors: true, roughness: 1, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); gm.receiveShadow = true; root.add(gm);
-        warn(k.d - 80, 1, SIGN.wGravel); warn(k.d + 80, -1, SIGN.wGravel); today.push(`Rollsplitt in Kehre ${k.no}`);
-        world.ground = (x, z) => { const r = baseGround(x, z); if (r.road) { const a = P[gravel.i0], b = P[gravel.i1], m = P[gravel.k.i], cx = (a.x + b.x + 2 * m.x) / 4, cz = (a.z + b.z + 2 * m.z) / 4; if ((x - cx) ** 2 + (z - cz) ** 2 < 900) { const q = world.nearRoad(x, z, 1); if (q && q.ri === 0 && q.pi >= gravel.i0 && q.pi <= gravel.i1) { r.mu = 0.74; r.gravel = true; } } } return r; };
+        warn(k.d - 80, 1, SIGN.wGravel, r); warn(k.d + 80, -1, SIGN.wGravel, r); today.push(`Rollsplitt ${woK(k, 'in')}`);
+        world.ground = (x, z) => { const r = baseGround(x, z); if (r.road) { const P = gravel.P, a = P[gravel.i0], b = P[gravel.i1], m = P[gravel.k.i], cx = (a.x + b.x + 2 * m.x) / 4, cz = (a.z + b.z + 2 * m.z) / 4; if ((x - cx) ** 2 + (z - cz) ** 2 < 900) { const q = world.nearRoad(x, z, 1); if (q && q.road === gravel.road && q.pi >= gravel.i0 && q.pi <= gravel.i1) { r.mu = 0.74; r.gravel = true; } } } return r; };
       }
 
       // ---------- Zuschauer in einer Kehre ----------
       let fans = null;
       if (ev.fans && hpUse.length) {
-        const k = hpUse.shift(), p = P[k.i]; fans = { k, x: p.x, z: p.z, list: [], cheerT: 0 };
+        const k = hpUse.shift(), p = k.r.pts[k.i], pass = k.r; fans = { k, x: p.x, z: p.z, list: [], cheerT: 0 };
         for (let n = 0; n < 13; n++) { const along = rr(-10, 10), dist = -rr(pass.w / 2 + 2.4, pass.w / 2 + 5.5) * (rnd() < 0.25 ? -1 : 1), x = p.x + k.ix * dist + p.tx * along, z = p.z + k.iz * dist + p.tz * along; if (baseGround(x, z).road || world.hitObstacle(x, z)) continue; const it = human(x, world.terrainH(x, z), z, Math.atan2(z - p.z, p.x - x) + rr(-0.3, 0.3), { an: [0, 0, 0, n * 1.7] }); it.y0 = it.g.position.y; it.wave = 0; fans.list.push(it); }
-        today.push(`Zuschauer in Kehre ${k.no} – zeig einen Wheelie`);
+        today.push(`Zuschauer ${woK(k, 'in')} – zeig einen Wheelie`);
       }
 
       // ---------- Baustelle neben der Strasse ----------
-      const dw = ev.works ? fairD(pass.len * 0.2, pass.len * 0.85) : null;
+      const wr = NET ? roads[pick([0, 0, 1, 4])] : pass, dw = ev.works ? fairD(wr.len * 0.2, wr.len * 0.85, wr) : null;
       if (dw !== null) {
-        const sd = rnd() < 0.5 ? 1 : -1, or = { l: 'lack', c: 0xd9480c, fine: true, cast: true }, wh = { l: 'lack', c: 0xf0f0ea, fine: true };
-        for (let n = 0; n < 9; n++) { const p = at(pass, dw + n * 3), lat = (pass.w / 2 + 0.15) * sd, x = p.x - p.tz * lat, z = p.z + p.tx * lat; B.at(x, z); B.box(x, p.h + 0.02, z, 0.36, 0.04, 0.36, _yaw(p), or); B.cyl(x, p.h + 0.04, z, 0.135, 0.028, 0.5, 9, or); B.cyl(x, p.h + 0.22, z, 0.096, 0.071, 0.11, 9, wh); }
+        const pass = wr, sd = rnd() < 0.5 ? 1 : -1, or = { l: 'lack', c: 0xd9480c, fine: true, cast: true }, wh = { l: 'lack', c: 0xf0f0ea, fine: true };
+        for (let n = 0; n < 9; n++) { const p = at(pass, dw + n * 3), lat = (pass.w / 2 + 0.15) * sd, x = p.x - p.tz * lat, z = p.z + p.tx * lat; if (NET) p.h += p.b * lat; B.at(x, z); B.box(x, p.h + 0.02, z, 0.36, 0.04, 0.36, _yaw(p), or); B.cyl(x, p.h + 0.04, z, 0.135, 0.028, 0.5, 9, or); B.cyl(x, p.h + 0.22, z, 0.096, 0.071, 0.11, 9, wh); }
         const p = at(pass, dw + 13), lat = (pass.w / 2 + 3.2) * sd, x = p.x - p.tz * lat, z = p.z + p.tx * lat, y = world.terrainH(x, z), yel = { l: 'lack', c: 0xe0a008, cast: true }, dk = { l: 'gummi', c: 0x3a3b3d, cast: true };
         B.frame(x, y, z, _yaw(p)); [-0.85, 0.85].forEach(s => { B.box(0, 0.36, s, 2.7, 0.62, 0.42, 0, dk); B.cyl(0, 0, 0, 0.01, 0.01, 0.01, 3, dk); }); B.box(0, 0.8, 0, 1.3, 0.24, 1.3, 0, dk); B.box(-0.35, 1.35, 0, 2.1, 0.85, 1.9, 0, yel); B.box(0.35, 1.75, 0.5, 1.15, 1.6, 0.92, 0, { l: 'glas', c: 0x222b30, cast: true }); B.box(0.35, 2.58, 0.5, 1.22, 0.08, 1.0, 0, yel); [[-0.2, 0.06], [0.9, 0.06], [-0.2, 0.94], [0.9, 0.94]].forEach(([u, w]) => B.box(u, 1.75, w, 0.07, 1.6, 0.07, 0, yel));
         const bar = (a, b, w, o) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l * w, ny = dx / l * w, h = 0.13, q = [[a[0] - nx, a[1] - ny], [b[0] - nx, b[1] - ny], [b[0] + nx, b[1] + ny], [a[0] + nx, a[1] + ny]]; B.poly(q.map(v => [v[0], v[1], -0.35 + h]), null, o); B.poly(q.slice().reverse().map(v => [v[0], v[1], -0.35 - h]), null, o); for (let k = 0; k < 4; k++) { const u = q[k], v = q[(k + 1) % 4]; B.poly([[u[0], u[1], -0.35 + h], [u[0], u[1], -0.35 - h], [v[0], v[1], -0.35 - h], [v[0], v[1], -0.35 + h]], null, o); } };
         bar([0.7, 1.4], [2.3, 3.3], 0.17, yel); bar([2.3, 3.3], [3.5, 1.5], 0.13, yel); bar([0.9, 1.5], [1.6, 2.9], 0.05, { l: 'stahl', c: 0xb9bec2 }); bar([3.5, 1.5], [3.25, 0.75], 0.3, dk);
         const wx = x - p.tx * 4.2, wz = z - p.tz * 4.2; human(wx, world.terrainH(wx, wz), wz, Math.atan2(p.tx * sd, p.tz * sd), { ca: 0xd9540a, cb: 0xb84a0c, cc: 0xe6e6e0, scale: 1, an: [0, 0, 0.12, 0] });
-        warn(dw - 70, 1, SIGN.wWorks); warn(dw + 95, -1, SIGN.wWorks); dyn.push({ type: 'works', x, z, fx: p.tx, fz: p.tz, hl: 1.5, hw: 1.15 }); today.push('Baustelle am Pass');
+        warn(dw - 70, 1, SIGN.wWorks, wr); warn(dw + 95, -1, SIGN.wWorks, wr); dyn.push({ type: 'works', x, z, fx: p.tx, fz: p.tz, hl: 1.5, hw: 1.15 }); today.push(NET ? `Baustelle bei ${ortBei(p)}` : 'Baustelle am Pass');
       }
 
       // ---------- Blitzer an der Hauptstrasse ----------
       let radar = null;
       if (ev.camera) {
-        const d = rr(60, main.len - 60), p = at(main, d), s = rnd() < 0.5 ? 1 : -1, lat = (main.w / 2 + 1.75) * s, x = p.x - p.tz * lat, z = p.z + p.tx * lat, yw = _yaw(p), gy = { l: 'lack', c: 0x8f9498, cast: true };
-        B.at(x, z); B.cyl(x, 0, z, 0.07, 0.07, 1.5, 8, gy); B.box(x, 1.85, z, 0.42, 0.72, 0.46, yw, gy); [-1, 1].forEach(q => { B.box(x + p.tx * 0.215 * q, 1.98, z + p.tz * 0.215 * q, 0.02, 0.2, 0.3, yw, { l: 'glas', c: 0x15181a, fine: true }); B.box(x + p.tx * 0.215 * q, 1.7, z + p.tz * 0.215 * q, 0.02, 0.16, 0.3, yw, { l: 'glas', c: 0x7a1510, fine: true }); });
+        const ib = NET && innerorts(main), d = NET ? rr(ib[0] + 20, ib[1] - 20) : rr(60, main.len - 60), p = at(main, d), s = rnd() < 0.5 ? 1 : -1, lat = (main.w / 2 + 1.75) * s, x = p.x - p.tz * lat, z = p.z + p.tx * lat, yw = _yaw(p), gy = { l: 'lack', c: 0x8f9498, cast: true };
+        const ry = NET ? world.terrainH(x, z) : 0; B.at(x, z); B.cyl(x, ry, z, 0.07, 0.07, 1.5, 8, gy); B.box(x, ry + 1.85, z, 0.42, 0.72, 0.46, yw, gy); [-1, 1].forEach(q => { B.box(x + p.tx * 0.215 * q, ry + 1.98, z + p.tz * 0.215 * q, 0.02, 0.2, 0.3, yw, { l: 'glas', c: 0x15181a, fine: true }); B.box(x + p.tx * 0.215 * q, ry + 1.7, z + p.tz * 0.215 * q, 0.02, 0.16, 0.3, yw, { l: 'glas', c: 0x7a1510, fine: true }); });
         radar = { x, z, t: 0 }; today.push('Blitzer im Dorf (50 km/h)');
       }
       B.finish(kit.statMat);
 
       // ---------- Gleitschirme und Vögel ----------
       const gliders = [], birds = [];
-      if (ev.gliders) { for (let n = 0; n < 1 + Math.floor(rnd() * 3); n++) { const g = holder(), c = at(pass, rr(pass.len * 0.3, pass.len * 0.7)); item('schirm', { g, ca: pick([0xc9bd1c, 0xa82c22, 0x2148a8, 0xd0560c, 0x6e3a86]), cb: pick([0xe8e8e2, 0x1b2733]), cc: 0x2a2d31, far: 2500 }); gliders.push({ g, cx: c.x + rr(-80, 80), cz: c.z + rr(-80, 80), R: rr(40, 85), a: rr(0, 6.28), w: rr(0.06, 0.1) * (rnd() < 0.5 ? 1 : -1), y: world.passTop + rr(50, 170), rnd: seed ? seeded(1 + Math.floor(rnd() * 1e9)) : Math.random }); } today.push('Gleitschirmflieger über dem Pass'); }
-      for (let n = 0; n < 11; n++) { const g = holder(), it = item('vogel', { g, scale: n >= 8 ? 2.4 : 1, far: n >= 8 ? 700 : 260 }), c = n < 5 ? { x: rr(-120, 140), z: rr(350, 470), y: rr(20, 38) } : (() => { const p = at(pass, rr(0, pass.len)); return { x: p.x, z: p.z, y: p.h + rr(25, 70) }; })(); birds.push({ g, it, c, R: rr(12, 40), a: rr(0, 6.28), w: rr(0.25, 0.6) * (rnd() < 0.5 ? 1 : -1), f: rr(7, 11), big: n >= 8 }); }
+      if (ev.gliders) { for (let n = 0; n < 1 + Math.floor(rnd() * 3); n++) { const g = holder(), c = at(pass, rr(pass.len * 0.3, pass.len * 0.7)); item('schirm', { g, ca: pick([0xc9bd1c, 0xa82c22, 0x2148a8, 0xd0560c, 0x6e3a86]), cb: pick([0xe8e8e2, 0x1b2733]), cc: 0x2a2d31, far: 2500 }); gliders.push({ g, cx: c.x + rr(-80, 80), cz: c.z + rr(-80, 80), R: rr(40, 85), a: rr(0, 6.28), w: rr(0.06, 0.1) * (rnd() < 0.5 ? 1 : -1), y: world.passTop + rr(50, 170), rnd: seed ? seeded(1 + Math.floor(rnd() * 1e9)) : Math.random }); } today.push(NET ? 'Gleitschirmflieger am Himmel' : 'Gleitschirmflieger über dem Pass'); }
+      for (let n = 0; n < 11; n++) { const g = holder(), it = item('vogel', { g, scale: n >= 8 ? 2.4 : 1, far: n >= 8 ? 700 : 260 }), c = n < 5 ? NET ? { x: world.plaza.x + rr(-120, 120), z: world.plaza.z + rr(-90, 90), y: world.terrainH(world.plaza.x, world.plaza.z) + rr(20, 38) } : { x: rr(-120, 140), z: rr(350, 470), y: rr(20, 38) } : (() => { const p = at(pass, rr(0, pass.len)); return { x: p.x, z: p.z, y: p.h + rr(25, 70) }; })(); birds.push({ g, it, c, R: rr(12, 40), a: rr(0, 6.28), w: rr(0.25, 0.6) * (rnd() < 0.5 ? 1 : -1), f: rr(7, 11), big: n >= 8 }); }
 
       // ---------- Kollisionen für die Physik ----------
       const baseHit = world.hitObstacle; let lastHit = null;
@@ -407,9 +441,11 @@
           const T = v.T; v.turned -= dt;
           // Abzweigung an einer Einmündung, sonst weiter; am Ende auf die Anschlussstrasse
           if (!follow && v.road.town && v.turned <= 0 && v.dom === 'town') for (const j of joints) if (j.to === v.road && Math.abs(j.d - v.d) < Math.max(0.5, v.v * dt)) { v.turned = 1.5; if (rnd() < 0.35 && v.v < 9) route(v, j.road, j.end ? j.road.len - 1 : 1, j.end ? -1 : 1); break; }
+          const vN = NET && !follow ? netzFahrt(v) : 40;
           if (!follow && (v.d < 0.9 || v.d > v.road.len - 0.9)) { if (v.dir > 0 ? v.d > 5 : v.d < 5) atEnd(v); }
           const r = v.road, p = at(r, v.d, v.o), fx = p.tx * v.dir, fz = p.tz * v.dir, q = at(r, v.d + v.dir * 22, tq), dAng = Math.acos(clamp(p.tx * q.tx + p.tz * q.tz, -1, 1));
           let vT = Math.min(v.vmax, Math.sqrt(T.aLat * 22 / Math.max(dAng, 0.02)));                                              // Kurventempo
+          if (NET) { vT = Math.min(vT * (r.rang === 0 && !r.pts[p.i].ort ? 1.25 : 1), vN); if (r.pts[p.i].ort) vT = Math.min(vT, r.rang > 2 ? 8 : 12.8); else if (r.rang > 2) vT = Math.min(vT, 9); }
           if (r.town) { vT = Math.min(vT, 13.2); const rest = v.dir > 0 ? r.len - v.d : v.d; if (r !== main && rest < 18) vT = Math.min(vT, 3.2 + rest * 0.35); if (r === main && v.dom === 'town') for (const j of joints) if (j.to === main && (j.d - v.d) * v.dir > 0 && (j.d - v.d) * v.dir < 16 && Math.sin(j.d * 9 + v.vmax * 50) > 0.2) vT = Math.min(vT, 8.4); }
           if (v.type === 'cyclist') vT = (q.h - p.h) * v.dir > 0.5 ? 4.3 : Math.min(11, vT * 1.6);                                 // bergauf langsam
           v.ignoreT -= dt; let block = 1e9, isPlayer = false;
@@ -428,7 +464,7 @@
           v.x = p.x - fz * lane + v.ox; v.z = p.z + fx * lane + v.oz; v.fx = fx * ca + fz * sa; v.fz = fz * ca - fx * sa;
           const dist2 = S ? (v.x - S.x) ** 2 + (v.z - S.z) ** 2 : 0, vis = dist2 < 420 * 420; v.b.g.visible = vis; if (!vis) continue;
           const g = v.b.g, it = v.b.it, h = lerp(p.h, at(r, v.d, tp).h, 0.5), hA = at(r, v.d + v.dir * v.hl, tp).h, hB = at(r, v.d - v.dir * v.hl, tr).h;
-          g.position.set(v.x, h + 0.02, v.z); g.rotation.y = Math.atan2(-v.fz, v.fx); g.rotation.z = Math.atan2(hA - hB, v.hl * 2); v.spin = (v.spin + v.v * dt / T.r) % (2 * PI); it.an[0] = v.spin;
+          g.position.set(v.x, h + 0.02 + (NET ? p.b * lane * v.dir : 0), v.z); if (NET) g.rotation.x = -Math.atan(p.b * v.dir); g.rotation.y = Math.atan2(-v.fz, v.fx); g.rotation.z = Math.atan2(hA - hB, v.hl * 2); v.spin = (v.spin + v.v * dt / T.r) % (2 * PI); it.an[0] = v.spin;
           const turn = Math.sign((p.tx * q.tz - p.tz * q.tx) * v.dir);
           if (v.type === 'moto' || v.type === 'cyclist') { const lt = clamp(Math.atan(v.v * v.v * dAng / 22 / 9.81) * turn, -0.8, 0.8) * (v.type === 'moto' ? 1 : 0.6); v.lean += (lt - v.lean) * Math.min(1, dt * 3); it.lean = v.lean; }
           else { const lt = clamp(-v.v * v.v * dAng / 22 / 9.81 * turn * 0.16, -0.05, 0.05); v.lean += (lt - v.lean) * Math.min(1, dt * 3); it.lean = v.lean; }                      // Aufbau neigt sich nach aussen
@@ -439,11 +475,11 @@
           const g = f.it.g, dist2 = S ? (g.position.x - S.x) ** 2 + (g.position.z - S.z) ** 2 : 0;
           if (f.stopT > 0) f.stopT -= dt; else if (!follow && rnd() < dt * 0.04) f.stopT = rr(2, 8);
           if (f.corr) { const c = f.corr * (1 - Math.exp(-dt * 3)); f.d += c; f.corr = Math.abs(f.corr - c) < 0.01 ? 0 : f.corr - c; }
-          const sp = f.stopT > 0 ? 0 : f.sp; f.d += f.dir * sp * dt; if (f.d < 9 || f.d > f.r.len - 9) { f.dir *= -1; f.d = clamp(f.d, 9, f.r.len - 9); }
+          const sp = f.stopT > 0 ? 0 : f.sp; f.d += f.dir * sp * dt; const lo = f.lo || 9, hi = f.hi || f.r.len - 9; if (f.d < lo || f.d > hi) { f.dir *= -1; f.d = clamp(f.d, lo, hi); }
           if (dist2 > 190 * 190) { g.visible = false; const p = at(f.r, f.d, f.o); g.position.set(p.x, 0, p.z); continue; } g.visible = true;
           const p = at(f.r, f.d, f.o); if (S) for (const o of who) if ((g.position.x - o.x) ** 2 + (g.position.z - o.z) ** 2 < 16 && Math.abs(o.v) > 2) f.dodgeV = 3.2;                                                                                  // zur Seite springen
           f.dodge += f.dodgeV * dt; f.dodgeV *= 1 - Math.min(1, dt * 3); f.dodge *= 1 - Math.min(1, dt * 0.4);
-          const lat = (f.r.w / 2 + 1.25 + f.off + f.dodge) * f.side, x = p.x - p.tz * lat, z = p.z + p.tx * lat, w = sp + Math.abs(f.dodgeV) * 0.5; f.amp += (Math.min(0.55, w * 0.36) - f.amp) * Math.min(1, dt * 6); f.it.an[0] = (f.it.an[0] + w * dt * 4.6 / f.it.scale) % (2 * PI); f.it.an[1] = f.amp;
+          const lat = (f.r.w / 2 + (NET ? (f.r.geh[f.side] && f.r.geh[f.side][p.i] ? 0.85 : 0.35) : 1.25) + f.off + f.dodge) * f.side, x = p.x - p.tz * lat, z = p.z + p.tx * lat, w = sp + Math.abs(f.dodgeV) * 0.5; f.amp += (Math.min(0.55, w * 0.36) - f.amp) * Math.min(1, dt * 6); f.it.an[0] = (f.it.an[0] + w * dt * 4.6 / f.it.scale) % (2 * PI); f.it.an[1] = f.amp;
           g.position.set(x, world.ground(x, z).h + (Math.abs(f.dodgeV) > 1 ? 0.06 : 0) + Math.abs(Math.cos(f.it.an[0])) * 0.03 * f.amp - 0.012, z); g.rotation.y = Math.atan2(-p.tz * f.dir, p.tx * f.dir);
         }
         // Kühe: grasen, ab und zu ein paar Schritte, Strassenkühe trotten langsam weg
@@ -480,7 +516,8 @@
       // ---------- Abgleich mit Freunden: der Host meldet, die anderen folgen ----------
       const TAU = 2 * PI;
       function packCars(T) { const n = vehicles.length, b = new DataView(new ArrayBuffer(6 + n * 4)); b.setUint8(0, 16); b.setUint8(1, n); b.setUint32(2, T); vehicles.forEach((v, i) => { const o = 6 + i * 4; b.setUint8(o, v.road.ri | (v.dir > 0 ? 128 : 0)); b.setUint16(o + 1, clamp(Math.round(v.d * 10), 0, 65535)); b.setUint8(o + 3, clamp(Math.round(v.v * 6), 0, 255)); }); return b.buffer; }
-      function packWalk(T) { const c = cows.length, p = peds.length, b = new DataView(new ArrayBuffer(7 + c * 6 + p * 3)); b.setUint8(0, 17); b.setUint8(1, c); b.setUint8(2, p); b.setUint32(3, T); let o = 7; cows.forEach(q => { b.setInt16(o, clamp(Math.round(q.x * 40), -32768, 32767)); b.setInt16(o + 2, clamp(Math.round(q.z * 40), -32768, 32767)); b.setUint8(o + 4, Math.round(((q.yaw % TAU) + TAU) % TAU / TAU * 256) & 255); b.setUint8(o + 5, (q.state === 'walk' ? 1 : 0) | (q.onRoad ? 2 : 0)); o += 6; }); peds.forEach(q => { b.setUint16(o, clamp(Math.round(q.d * 20), 0, 65535)); b.setUint8(o + 2, (q.dir > 0 ? 1 : 0) | (q.stopT > 0 ? 2 : 0)); o += 3; }); return b.buffer; }
+      const WK = NET ? 25 : 40;                                        // Schritte je Meter; grosse Karten brauchen mehr Reichweite
+      function packWalk(T) { const c = cows.length, p = peds.length, b = new DataView(new ArrayBuffer(7 + c * 6 + p * 3)); b.setUint8(0, 17); b.setUint8(1, c); b.setUint8(2, p); b.setUint32(3, T); let o = 7; cows.forEach(q => { b.setInt16(o, clamp(Math.round(q.x * WK), -32768, 32767)); b.setInt16(o + 2, clamp(Math.round(q.z * WK), -32768, 32767)); b.setUint8(o + 4, Math.round(((q.yaw % TAU) + TAU) % TAU / TAU * 256) & 255); b.setUint8(o + 5, (q.state === 'walk' ? 1 : 0) | (q.onRoad ? 2 : 0)); o += 6; }); peds.forEach(q => { b.setUint16(o, clamp(Math.round(q.d * 20), 0, 65535)); b.setUint8(o + 2, (q.dir > 0 ? 1 : 0) | (q.stopT > 0 ? 2 : 0)); o += 3; }); return b.buffer; }
       /** Meldung des Hosts übernehmen; now = gemeinsame Zeit in ms. Passt etwas nicht, bleibt alles, wie es ist */
       function apply(buf, now) {
         const b = new DataView(buf), k = b.getUint8(0);
@@ -492,7 +529,7 @@
         }
         if (k === 17) {
           const c = b.byteLength > 7 ? b.getUint8(1) : -1, p = c < 0 ? -1 : b.getUint8(2); if (c !== cows.length || p !== peds.length || b.byteLength !== 7 + c * 6 + p * 3) return false; let o = 7;
-          cows.forEach(q => { const x = clamp(b.getInt16(o) / 40, world.bounds.x0, world.bounds.x1), z = clamp(b.getInt16(o + 2) / 40, world.bounds.z0, world.bounds.z1), f = b.getUint8(o + 5); q.yaw = b.getUint8(o + 4) / 256 * TAU; q.onRoad = !!(f & 2); if (f & 1) { q.state = 'walk'; q.walkT = Math.max(q.walkT, 0.8); } else q.state = 'graze'; if (Math.hypot(x - q.x, z - q.z) > 6) { q.x = x; q.z = z; q.ex = q.ez = 0; } else { q.ex = x - q.x; q.ez = z - q.z; } o += 6; });
+          cows.forEach(q => { const x = clamp(b.getInt16(o) / WK, world.bounds.x0, world.bounds.x1), z = clamp(b.getInt16(o + 2) / WK, world.bounds.z0, world.bounds.z1), f = b.getUint8(o + 5); q.yaw = b.getUint8(o + 4) / 256 * TAU; q.onRoad = !!(f & 2); if (f & 1) { q.state = 'walk'; q.walkT = Math.max(q.walkT, 0.8); } else q.state = 'graze'; if (Math.hypot(x - q.x, z - q.z) > 6) { q.x = x; q.z = z; q.ex = q.ez = 0; } else { q.ex = x - q.x; q.ez = z - q.z; } o += 6; });
           peds.forEach(q => { const d = clamp(b.getUint16(o) / 20, 0, q.r.len), f = b.getUint8(o + 2); q.dir = f & 1 ? 1 : -1; q.stopT = f & 2 ? 1 : 0; const e = d - q.d; if (Math.abs(e) > 6) { q.d = d; q.corr = 0; } else q.corr = e; o += 3; }); return true;
         }
         return false;
@@ -500,7 +537,7 @@
       rnd = Math.random;                                                                      // ab jetzt läuft jede Welt für sich weiter
 
       return {
-        update, today, packCars, packWalk, apply, hairpins: hp, vehicles, dbg: () => ({ fans, roadCows, gravel, cows, peds, kinds, joints, dw, radar }),
+        update, today, packCars, packWalk, apply, hairpins: hp, vehicles, kanten, dbg: () => ({ fans, roadCows, gravel, cows, peds, kinds, joints, dw, radar }),
         hitName() { const o = lastHit; lastHit = null; return o ? hitNames[o.type] || null : null; },
         nearestVehicles(S, n = 2) { return vehicles.map(v => ({ v, d: Math.hypot(v.x - S.x, v.z - S.z) })).sort((a, b) => a.d - b.d).slice(0, n); },
         inTown(S) { return world.townMask(S.x, S.z) > 0.5; }
