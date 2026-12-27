@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FE 501 · Supermoto Black</title>
+  <link rel="stylesheet" href="css/ui.css?v=44">
+  <link rel="stylesheet" href="css/menu.css?v=44">
+  <script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <div id="stage"></div>
+
+  <header class="top">
+    <span class="mono"><span data-bike="brand">Husqvarna</span>&nbsp;&nbsp;/&nbsp;&nbsp;<span data-bike="name">FE 501</span>&nbsp;&nbsp;/&nbsp;&nbsp;<span data-bike="year">MY 2020</span></span>
+    <span class="mono mute" id="clock">—</span>
+    <span class="mono"><span data-bike="style0">Supermoto</span>&nbsp;&nbsp;·&nbsp;&nbsp;<span data-bike="style1">Black</span></span>
+  </header>
+
+  <main class="menu">
+    <div class="hero">
+      <div class="mono mute eyebrow" data-bike="eyebrow">Einzylinder · 510,9 cm³ · 6 Gänge</div>
+      <h1><b data-bike="hero0">FE</b><span data-bike="hero1">501</span></h1>
+      <div class="sub mono"><i data-bike="sub0">Supermoto-Umbau</i> <b class="acc">■</b> <i data-bike="sub1">Black Edition</i></div>
+    </div>
+
+    <nav id="nav">
+      <a class="row" href="garage.html" data-key="1">
+        <span class="no mono">01</span>
+        <span class="t">Garage</span>
+        <span class="d mono mute">Jedes Teil einzeln<br><span data-bike="parts">143</span> Bauteile · Explosion · Röntgen</span>
+        <span class="arr">→</span>
+      </a>
+      <a class="row" id="rideRow" href="ride.html" data-key="2">
+        <span class="no mono">02</span>
+        <span class="t">Fahren</span>
+        <span class="d mono mute">Stadt &amp; Passstrasse<br>Alleine oder mit Freunden</span>
+        <span class="arr">→</span>
+      </a>
+      <button class="row small" id="ctlBtn" data-key="3">
+        <span class="no mono">03</span>
+        <span class="t">Steuerung</span>
+        <span class="d mono mute">Tastatur &amp; Gamepad</span>
+        <span class="arr">+</span>
+      </button>
+    </nav>
+    <!-- Alleine / mit Freunden: Inhalt kommt aus js/lobby.js -->
+    <section id="play" hidden></section>
+  </main>
+
+  <!-- Bike-Auswahl: die Einträge kommen aus js/bikes.js -->
+  <aside class="bikes" id="bikes" role="radiogroup" aria-label="Bike wählen">
+    <div class="bikesHead mono mute"><span>Bike wählen</span><span><span class="kbd">←</span> <span class="kbd">→</span></span></div>
+  </aside>
+
+  <footer class="specs mono" id="facts">
+    <div><span class="mute">Leistung</span>63 PS</div>
+    <div><span class="mute">Drehmoment</span>52 Nm</div>
+    <div><span class="mute">Gewicht</span>108,8 kg</div>
+    <div><span class="mute">Räder</span>17″ / 17″</div>
+    <div><span class="mute">Bremse vorn</span>Ø 310 mm</div>
+  </footer>
+
+  <div id="controls" class="sheet">
+    <div class="sheetIn">
+      <div class="sheetHead"><span class="mono">Steuerung</span><button class="btn" id="ctlClose">Schliessen&nbsp;&nbsp;Esc</button></div>
+      <div class="grid">
+        <div><span class="kbd">W</span></div><div>Gas (wird aufgedreht wie am Griff)</div>
+        <div><span class="kbd">S</span></div><div>Vorderradbremse – erst Druckpunkt, dann progressiv</div>
+        <div><span class="kbd">Leertaste</span></div><div>Hinterradbremse – senkt den Wheelie ab, Heck kommt (Drift)</div>
+        <div><span class="kbd">A</span> <span class="kbd">D</span></div><div>Lenken / Schräglage (auch ← →)</div>
+        <div><span class="kbd">X</span></div><div>Knee Knock – linkes Knie auf den Sattel, rechter Fuss bleibt auf der Bremse</div>
+        <div><span class="kbd">Y</span></div><div>Stand-Up – mit beiden Füssen auf den Sattel, gebremst wird mit der linken Hand</div>
+        <div><span class="kbd">B</span></div><div>Left-Hand Brake – Hinterradbremse von Hand, geht immer</div>
+        <div><span class="kbd">G</span></div><div>Kupplung ziehen – hochdrehen, loslassen = Wheelie-Kick</div>
+        <div><span class="kbd">Strg</span> <span class="kbd">Shift</span></div><div>Körper nach hinten (Wheelie) / nach vorne (auch ↓ ↑)</div>
+        <div><span class="kbd">E</span> <span class="kbd">Q</span></div><div>Gang hoch / runter</div>
+        <div><span class="kbd">C</span></div><div>Kamera: First Person / Third Person · Maus = umschauen</div>
+        <div><span class="kbd">T</span></div><div>Wheelie-Hilfe: Normal · Lernen · Profi (reine Physik)</div>
+        <div><span class="kbd">R</span></div><div>Zurück auf die Strasse</div>
+        <div><span class="kbd">F</span></div><div>Hupe</div>
+        <div><span class="kbd">H</span></div><div>Tastenbelegung anzeigen und ändern (auch über den Knopf unten rechts)</div>
+        <div><span class="kbd">Esc</span></div><div>Pause / Menü · <span class="kbd">M</span> Ton</div>
+        <div><span class="kbd">Gamepad</span></div><div>RT Gas · LT Bremse · Stick lenken · rechter Stick Körper · A Kupplung · B Hinterbremse · RB/LB Gang · Y Kamera · Steuerkreuz ↓ Knee Knock, ↑ Stand-Up</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="fade"></div>
+
+  <script src="js/helpers.js?v=44"></script>
+  <script src="js/bike.js?v=44"></script>
+  <script src="js/bike-kit.js?v=44"></script>
+  <script src="js/bike-ktm.js?v=44"></script>
+  <script src="js/bikes.js?v=44"></script>
+  <script src="js/assemble.js?v=44"></script>
+  <script src="js/net.js?v=44"></script>
+  <script src="js/lobby.js?v=44"></script>
+  <script src="js/menu.js?v=44"></script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+    window.Menu.start(THREE, { RoomEnvironment, RoundedBoxGeometry });
+  </script>
+  <script>
+    // Falls three.js nicht lädt, bleibt das Menü trotzdem bedienbar
+    setTimeout(function () { document.getElementById('fade').classList.add('out'); }, 2500);
+  </script>
+</body>
+</html>

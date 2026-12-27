@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Garage · FE 501</title>
+  <link rel="stylesheet" href="css/ui.css?v=44">
+  <link rel="stylesheet" href="css/garage.css?v=44">
+  <script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <div id="loader">
+    <div class="mono mute">Garage</div>
+    <div class="loadbar"><i style="width:60%"></i></div>
+    <div id="loaderText" class="mono mute">Bauteile werden montiert …</div>
+  </div>
+
+  <!-- Kopfzeile -->
+  <header class="bar">
+    <a class="btn" href="index.html" id="back">←&nbsp;&nbsp;Menü</a>
+    <div class="crumb mono"><span class="mute">Garage&nbsp;&nbsp;/</span>&nbsp;&nbsp;<span data-bike="name">FE 501</span>&nbsp;&nbsp;<span class="mute" data-bike="line">Supermoto Black</span></div>
+    <div class="seg" id="views">
+      <button class="btn" data-view="iso" title="3/4-Ansicht (R)">3/4</button>
+      <button class="btn" data-view="left">Links</button>
+      <button class="btn" data-view="right">Rechts</button>
+      <button class="btn" data-view="front">Vorne</button>
+      <button class="btn" data-view="back">Hinten</button>
+      <button class="btn" data-view="top">Oben</button>
+      <button class="btn" data-view="bottom">Unten</button>
+    </div>
+    <a class="btn accent" href="ride.html" id="rideBtn">Fahren&nbsp;&nbsp;→</a>
+  </header>
+
+  <!-- Teile-Index -->
+  <aside id="sidebar">
+    <div class="sideHead">
+      <div class="title"><span>Teile</span><span class="mono mute"><span id="partCount">0</span> Stück · <span id="catCount">0</span> Gruppen</span></div>
+      <input id="search" type="search" placeholder="Suchen — Bremse, Kette, Kupfer …" autocomplete="off" spellcheck="false">
+      <div class="listActions">
+        <button class="btn" data-action="expandAll">Alle öffnen</button>
+        <button class="btn" data-action="collapseAll">Alle schliessen</button>
+      </div>
+    </div>
+    <div id="partList"></div>
+  </aside>
+
+  <!-- Werkzeuge unten -->
+  <div id="toolbar">
+    <div class="group">
+      <span class="label mono">Modus</span>
+      <button class="btn" data-toggle="rotate">Drehen</button>
+      <button class="btn" data-toggle="ride">Räder</button>
+      <button class="btn" data-toggle="xray" title="Röntgen (X)">Röntgen</button>
+      <button class="btn" data-toggle="wire">Gitter</button>
+    </div>
+    <div class="group explode">
+      <span class="label mono">Explosion</span>
+      <input id="explode" type="range" min="0" max="1" step="0.01" value="0">
+      <span class="mono" id="explodeVal">0%</span>
+    </div>
+    <div class="group">
+      <button class="btn" data-action="showAll" title="Alle Teile einblenden (A)">Alle zeigen</button>
+      <button class="btn" data-action="specs">Daten</button>
+      <button class="btn" data-action="shot" title="Screenshot als PNG">Foto</button>
+    </div>
+  </div>
+
+  <!-- Info-Karte -->
+  <div id="info" class="hidden">
+    <div class="infoTop mono"><span id="infoNo">000</span><span class="mute">/</span><span class="mute" id="infoTotal">000</span><span class="sp"></span><span id="infoCat"></span><button class="close" data-action="deselect" title="Auswahl aufheben (Esc)">×</button></div>
+    <h2 id="infoName"></h2>
+    <p id="infoDesc"></p>
+    <div class="infoActions">
+      <button class="btn" data-action="focus">Fokus&nbsp;<span class="mute">F</span></button>
+      <button class="btn" data-action="isolate">Isolieren&nbsp;<span class="mute">I</span></button>
+      <button class="btn" data-action="hide">Ausblenden&nbsp;<span class="mute">H</span></button>
+    </div>
+  </div>
+
+  <div id="help" class="mono mute">Ziehen <span class="kbd">L</span> drehen · <span class="kbd">R</span> verschieben · Rad zoomen · Klick wählt · Doppelklick fokussiert</div>
+  <div id="tooltip"></div>
+
+  <div id="specs" class="modal hidden">
+    <div class="modalBox">
+      <div class="sheetHead"><span class="mono">Technische Daten</span><button class="btn close2" data-action="specs">Schliessen</button></div>
+      <h2><span data-bike="name">FE 501</span> · <span data-bike="line">Supermoto Black</span></h2>
+      <p class="note mono mute">Ungefähre Werksangaben · Umbauteile nach Fotos</p>
+      <table id="specTable"></table>
+    </div>
+  </div>
+
+  <div id="fade"></div>
+
+  <script src="js/helpers.js?v=44"></script>
+  <script src="js/bike.js?v=44"></script>
+  <script src="js/bike-kit.js?v=44"></script>
+  <script src="js/bike-ktm.js?v=44"></script>
+  <script src="js/bikes.js?v=44"></script>
+  <script src="js/app.js?v=44"></script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+    window.__threeLoaded = true;
+    window.App.start(THREE, { OrbitControls, RoomEnvironment, RoundedBoxGeometry });
+  </script>
+  <script>
+    setTimeout(function () {
+      if (!window.__threeLoaded) document.getElementById('loaderText').textContent = 'three.js konnte nicht geladen werden – Internetverbindung prüfen.';
+    }, 12000);
+    // Seitenwechsel mit Abblende
+    document.querySelectorAll('#back, #rideBtn').forEach(function (a) {
+      a.addEventListener('click', function (e) { e.preventDefault(); document.getElementById('fade').className = 'in'; setTimeout(function () { location.href = a.getAttribute('href'); }, 600); });
+    });
+  </script>
+</body>
+</html>

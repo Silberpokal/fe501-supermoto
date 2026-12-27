@@ -1,0 +1,50 @@
+/* =====================================================================
+   Gemeinsames Design-System: Schwarz, Haarlinien, schmale Grotesk,
+   ein einziger Akzent (Signalgelb). Keine Verläufe, kein Glas, keine Glows.
+   ===================================================================== */
+@import url('https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+:root {
+  --ink: #0a0a0b;
+  --ink-2: #111214;
+  --ink-3: #18191c;
+  --line: rgba(236, 235, 230, 0.09);
+  --line-2: rgba(236, 235, 230, 0.18);
+  --bone: #ecebe6;
+  --mute: #8b8c90;
+  --dim: #5c5d61;
+  --acc: #e6e21f;
+  --acc-ink: #0a0a0b;
+  --display: "Archivo", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --ease: cubic-bezier(.2, .7, .1, 1);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--bone); font-family: var(--display); font-variation-settings: "wdth" 100; -webkit-font-smoothing: antialiased; }
+::selection { background: var(--acc); color: var(--acc-ink); }
+
+.mono { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+.mute { color: var(--mute); }
+.acc { color: var(--acc); }
+
+/* Knopf: flach, Haarlinie, kein Radius-Kitsch */
+.btn {
+  font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--bone); background: transparent; border: 1px solid var(--line-2); border-radius: 2px;
+  padding: 8px 12px; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s, border-color .15s;
+}
+.btn:hover { border-color: var(--bone); }
+.btn.on, .btn:active { background: var(--bone); color: var(--ink); border-color: var(--bone); }
+.btn.accent { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); }
+
+.kbd { display: inline-block; min-width: 20px; padding: 2px 6px; border: 1px solid var(--line-2); border-radius: 2px; font-family: var(--mono); font-size: 10.5px; text-align: center; color: var(--bone); }
+
+/* Seitenübergang */
+#fade { position: fixed; inset: 0; background: var(--ink); z-index: 100; pointer-events: none; opacity: 1; transition: opacity .7s var(--ease); }
+#fade.out { opacity: 0; }
+#fade.in { opacity: 1; pointer-events: all; }
+
+/* Ladebalken */
+.loadbar { width: 220px; height: 1px; background: var(--line-2); position: relative; overflow: hidden; }
+.loadbar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--acc); transition: width .25s var(--ease); }

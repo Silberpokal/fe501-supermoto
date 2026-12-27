@@ -1,0 +1,39 @@
+Texturen der Fahrwelt
+
+Quelle: polyhaven.com, Lizenz CC0 1.0 (frei nutzbar, auch ohne Namensnennung)
+Geladen am 23.12.2026. Datei = Original bei Poly Haven:
+
+alp.jpg        = aerial_grass_rock / Diffuse
+asphalt.jpg    = clean_asphalt / Diffuse
+asphalt_n.jpg  = clean_asphalt / nor_gl
+beton.jpg      = concrete_wall_008 / Diffuse
+beton_n.jpg    = concrete_wall_008 / nor_gl
+busch.jpg      = shrub_04 / Diffuse
+busch_a.jpg    = shrub_04 / Alpha
+fels.jpg       = rock_face_03 / Diffuse
+fels_n.jpg     = rock_face_03 / nor_gl
+gras.jpg       = grass_medium_01 / Diffuse
+gras_a.jpg     = grass_medium_01 / Alpha
+holz.jpg       = weathered_brown_planks / Diffuse
+holz_n.jpg     = weathered_brown_planks / nor_gl
+kies.jpg       = gravel_floor_02 / Diffuse
+laub.jpg       = tree_small_02 / leaves_diff
+laub_a.jpg     = tree_small_02 / leaves_alpha
+laub_n.jpg     = tree_small_02 / leaves_nor_gl
+mauer.jpg      = stone_wall_04 / Diffuse
+mauer_n.jpg    = stone_wall_04 / nor_gl
+rinde.jpg      = fir_tree_01 / bark_diff
+schiefer.jpg   = roof_slates_03 / Diffuse
+schiefer_n.jpg = roof_slates_03 / nor_gl
+tanne.jpg      = fir_tree_01 / twig_diff
+tanne_a.jpg    = fir_tree_01 / twig_alpha
+tanne_n.jpg    = fir_tree_01 / twig_nor_gl
+verputz.jpg    = white_plaster_02 / Diffuse
+verputz_n.jpg  = white_plaster_02 / nor_gl
+waldboden.jpg  = forrest_ground_01 / Diffuse
+wiese.jpg      = leafy_grass / Diffuse
+wiese_n.jpg    = leafy_grass / nor_gl
+ziegel.jpg     = roof_09 / Diffuse
+ziegel_n.jpg   = roof_09 / nor_gl
+himmel.jpg     = kloofendal_48d_partly_cloudy_puresky / tonemapped (obere Haelfte, auf 6144 x 1536 verkleinert)
+berge_h.bin, berge_n.jpg = selbst gerechnet (Rauschen + Erosionssimulation), kein Fremdmaterial

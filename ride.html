@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fahren · FE 501</title>
+  <link rel="stylesheet" href="css/ui.css?v=44">
+  <link rel="stylesheet" href="css/ride.css?v=44">
+  <script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <div id="view"></div>
+  <div id="vignette"></div>
+  <div id="flashW"></div>
+
+  <!-- Clip-Wiedergabe -->
+  <div id="clipUI">
+    <div class="ct"><span class="mono"><i></i>Clip</span><b id="clipT"></b><em class="mono" id="clipS"></em></div>
+    <div class="cb"><div class="bar"><i id="clipBar"></i></div><button class="btn" id="clipSave">Als Video speichern (S)</button><button class="btn accent" id="clipEnd">Weiterfahren (V)</button></div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="wheelie">
+      <div class="big"><span id="wTime">0.0</span><small>s</small></div>
+      <div class="bal"><i id="wZone"></i><b id="wMark"></b></div>
+      <div class="row mono"><span id="wDist">0 m</span><span id="wAng">0°</span></div>
+    </div>
+
+    <div id="combo">
+      <div class="n" id="cName"></div>
+      <div class="v"><span id="cVal"></span><b id="cMul"></b></div>
+      <div class="l"><i id="cLeft"></i></div>
+      <div class="d mono" id="cDet"></div>
+    </div>
+    <div id="send"><span class="mono">Send</span><div><i id="sendF"></i></div></div>
+    <div id="rec" class="mono"><i></i>Rec<span id="tc">00:00:00:00</span></div>
+    <div id="clipTip" class="mono"><i></i><span id="clipTxt"></span></div>
+
+    <div id="dash">
+      <div class="rpm"><div class="ticks" id="ticks"></div><div class="fill" id="rpmFill"></div></div>
+      <div class="main">
+        <div class="spd"><span id="spd">0</span><small class="mono">km/h</small></div>
+        <div class="gear"><span class="mono mute">Gang</span><b id="gear">1</b></div>
+        <div class="side mono">
+          <div><span class="mute">U/min</span><span id="rpm">0</span></div>
+          <div><span class="mute">Schräglage</span><span id="lean">0°</span></div>
+          <div><span class="mute">Nicken</span><span id="pitch">0°</span></div>
+        </div>
+      </div>
+      <div class="pedals mono">
+        <div><span>Gas</span><i id="barT"></i></div>
+        <div><span>Bremse v</span><i id="barF"></i></div>
+        <div><span>Bremse h</span><i id="barR"></i></div>
+        <div><span>Kupplung</span><i id="barC"></i></div>
+      </div>
+    </div>
+
+    <div id="mapWrap"><canvas id="map" width="360" height="360"></canvas><div class="mapN mono">N</div></div>
+    <div id="mates"></div>
+    <div id="modes" class="mono"><span id="mCam">GoPro Helm</span><span class="sep">/</span><span id="mAssist">Fahrhilfe: Normal</span></div>
+    <div id="points"><span class="mono mute">Punkte</span><b id="score">0</b></div>
+    <div id="goal"><span class="mono">Auftrag</span><b id="goalT"></b><em class="mono" id="goalP"></em></div>
+    <div id="msg"><div class="t" id="msgT"></div><div class="s mono" id="msgS"></div></div>
+    <button id="keysBtn" class="mono" title="Tastenbelegung anzeigen und ändern"><b class="kbd" id="keysBtnK">H</b>Tasten</button>
+  </div>
+
+  <!-- Laden / Start -->
+  <div id="intro">
+    <div class="introIn">
+      <div class="mono mute top">Fahren&nbsp;&nbsp;/&nbsp;&nbsp;Bergdorf &amp; Passstrasse</div>
+      <h1 id="introH">Strecke wird<br>gebaut</h1>
+      <div class="loadbar"><i id="load"></i></div>
+      <div class="mono mute" id="loadTxt">Vorbereiten …</div>
+      <button class="btn accent hidden" id="go">Losfahren&nbsp;&nbsp;→</button>
+      <div class="facts mono hidden" id="facts">
+        <div><span class="mute">Strecke</span>Dorf · 3 weite Kehren · Galerie · Passhöhe · Tunnel · schnelle Abfahrt mit Sprungkuppen</div>
+        <div><span class="mute">Wheelie</span>Strg + Gas zieht hoch. Dann balancieren: Gas hebt, Bremse (S oder Leertaste) senkt, am Kipppunkt steht er fast von allein</div>
+          <div><span class="mute">Posen</span>X = Knie auf den Sattel, Y = ganz aufstehen. Im Stand-Up bremst dieselbe Taste automatisch mit der Left-Hand Brake</div>
+        <div><span class="mute">Drift</span>In die Kurve lenken, Leertaste antippen, dann Gas – der Winkel hält, solange du lenkst</div>
+        <div><span class="mute">Full Send</span>Tricks aneinanderhängen füllt die Send-Anzeige. Voll = 12 Sekunden mehr Leistung und doppelte Punkte</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause -->
+  <div id="pause" class="hidden">
+    <div class="pIn">
+      <div class="mono mute">Pause</div>
+      <h2 data-bike="name">FE 501</h2>
+      <nav>
+        <button class="prow" data-a="resume"><span class="no mono">01</span><span class="t">Weiterfahren</span><span class="v mono"></span></button>
+        <button class="prow" data-a="clip"><span class="no mono">02</span><span class="t">Bester Clip</span><span class="v mono" id="pClip"></span></button>
+        <button class="prow" data-a="reset"><span class="no mono">03</span><span class="t">Ins Dorf</span><span class="v mono">Start</span></button>
+        <button class="prow" data-a="lot"><span class="no mono">04</span><span class="t">Trainingsplatz</span><span class="v mono">Rampen</span></button>
+        <button class="prow" data-a="top"><span class="no mono">05</span><span class="t">Passhöhe</span><span class="v mono">Tunnel, Abfahrt</span></button>
+        <button class="prow" data-a="cam"><span class="no mono">06</span><span class="t">Kamera</span><span class="v mono" id="pCam"></span></button>
+        <button class="prow" data-a="assist"><span class="no mono">07</span><span class="t">Fahrhilfe</span><span class="v mono" id="pAssist"></span></button>
+        <button class="prow" data-a="sound"><span class="no mono">08</span><span class="t">Sound</span><span class="v mono" id="pSound"></span></button>
+        <button class="prow" data-a="keys"><span class="no mono">09</span><span class="t">Tastenbelegung</span><span class="v mono">ändern</span></button>
+        <button class="prow" data-a="menu"><span class="no mono">10</span><span class="t">Hauptmenü</span><span class="v mono">→</span></button>
+      </nav>
+      <div class="stats mono" id="stats"></div>
+    </div>
+  </div>
+
+  <!-- Tastenbelegung -->
+  <div id="keymap" class="hidden">
+    <div class="kmIn">
+      <div class="kmHead">
+        <div><div class="mono mute">Steuerung</div><h2>Tasten</h2></div>
+        <div class="mono mute kmHint">Feld anklicken, dann neue Taste drücken<br>Entf = Feld leeren · Esc = abbrechen</div>
+      </div>
+      <div class="kmGrid" id="kmGrid"></div>
+      <div class="kmFoot">
+        <span class="mono mute">Gamepad: RT Gas · LT Bremse · Stick lenken · rechter Stick Körper · A Kupplung · B Hinterbremse · RB/LB Gang · Y Kamera · X Reset · Back Clip · Steuerkreuz ↓ Knee Knock, ↑ Stand-Up</span>
+        <span class="kmBtns"><button class="btn" id="kmReset">Standard</button><button class="btn accent" id="kmClose">Fertig&nbsp;&nbsp;Esc</button></span>
+      </div>
+    </div>
+  </div>
+
+  <div id="fade"></div>
+
+  <script src="js/helpers.js?v=44"></script>
+  <script src="js/bike.js?v=44"></script>
+  <script src="js/bike-kit.js?v=44"></script>
+  <script src="js/bike-ktm.js?v=44"></script>
+  <script src="js/bikes.js?v=44"></script>
+  <script src="js/assemble.js?v=44"></script>
+  <script src="js/ride/track.js?v=44"></script>
+  <script src="js/ride/world.js?v=44"></script>
+  <script src="js/ride/life.js?v=44"></script>
+  <script src="js/ride/physics.js?v=44"></script>
+  <script src="js/ride/rig.js?v=44"></script>
+  <script src="js/ride/audio.js?v=44"></script>
+  <script src="js/ride/perf.js?v=44"></script>
+  <script src="js/ride/send.js?v=44"></script>
+  <script src="js/net.js?v=44"></script>
+  <script src="js/ride/friends.js?v=44"></script>
+  <script src="js/ride/main.js?v=44"></script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+    import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+    window.__threeLoaded = true;
+    window.Ride.start(THREE, { RoomEnvironment, RoundedBoxGeometry, EffectComposer, RenderPass, UnrealBloomPass, ShaderPass, OutputPass, GTAOPass });
+  </script>
+  <script>
+    setTimeout(function () { if (!window.__threeLoaded) document.getElementById('loadTxt').textContent = 'three.js konnte nicht geladen werden – Internetverbindung prüfen.'; }, 12000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,242 @@
+/* =====================================================================
+   Mehrspieler-Netz: Lobbys finden, Passwort prüfen, Daten austauschen
+   ---------------------------------------------------------------------
+   Verbindung:  WebRTC direkt von Browser zu Browser. Nur zum Finden
+     hilft der öffentliche PeerJS-Vermittler, ein Konto braucht es nicht.
+   Lobbyliste:  Es gibt SLOTS feste Plätze (Peer-Namen). Wer hostet,
+     belegt den ersten freien, wer sucht, klopft bei allen an.
+   Fahrt:       Beim Seitenwechsel ins Spiel reissen die Verbindungen ab.
+     Der Host öffnet dort einen geheimen Raum, dessen Namen nur die
+     Aufgenommenen kennen, und alle verbinden sich mit ihrem Ausweis neu.
+   Zwei Kanäle: Steuerung (JSON, sicher zugestellt) und Lage (binär, ohne
+     Wiederholung: eine alte Lage ist wertlos).
+   Alles, was ankommt, wird geprüft. Freie Texte gehen nicht übers Netz.
+   ===================================================================== */
+window.Net = (function () {
+  const PROTO = 1, SLOTS = 8, MAX = 4, BASE = 'supermoto-pass-v' + PROTO + '-', KEY = 'fe501.mp';
+  const LIB = { src: 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js', sri: 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu' };
+  const OPT = { serialization: 'raw', reliable: true };
+  const TEXT = {
+    lib: 'Der Netzdienst lädt nicht. Internetverbindung prüfen.',
+    net: 'Der Vermittler ist nicht erreichbar. Später nochmals versuchen, alleine fahren geht immer.',
+    secure: 'Mehrspieler braucht eine sichere Seite (https).',
+    rtc: 'Dieser Browser kann keine direkte Verbindung aufbauen.',
+    slots: 'Alle Plätze sind belegt. Später nochmals versuchen.',
+    pw: 'Falsches Passwort.', wait: 'Zu viele Versuche. Bitte eine Minute warten.',
+    full: 'Die Lobby ist voll.', ver: 'Andere Spielversion. Seite neu laden, bei beiden.',
+    gone: 'Die Lobby gibt es nicht mehr.', over: 'Der Host hat die Fahrt beendet.', lost: 'Verbindung zum Host verloren.', twice: 'Diese Fahrt läuft schon in einem anderen Tab.', time: 'Keine Verbindung zum Host. Vielleicht blockiert ein Netz die direkte Verbindung.'
+  };
+  const err = code => Object.assign(new Error(TEXT[code] || code), { code });
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  // ---------- Prüfen, was von aussen kommt ----------
+  const int = (v, a, b) => Number.isInteger(v) && v >= a && v <= b, hexOk = (v, n) => typeof v === 'string' && v.length === n && /^[0-9a-f]+$/.test(v);
+  const bikeOk = id => typeof id === 'string' && id.length <= 24 && !!window.Bikes.get(id), STAT = ['lobby', 'laden', 'fahrt'];
+  const parse = d => { if (typeof d !== 'string' || d.length > 2000) return null; try { const m = JSON.parse(d); return m && typeof m === 'object' && !Array.isArray(m) && typeof m.t === 'string' ? m : null; } catch (e) { return null; } };
+  const membersOk = l => { if (!Array.isArray(l) || !l.length || l.length > MAX) return null; const o = [], seen = new Set(); for (const q of l) { if (!Array.isArray(q) || !int(q[0], 0, MAX - 1) || seen.has(q[0]) || !bikeOk(q[1]) || !int(q[2], 0, 1) || !int(q[3], 0, 2)) return null; seen.add(q[0]); o.push({ id: q[0], bike: q[1], on: !!q[2], stat: STAT[q[3]] }); } return o; };
+  /** Zählt Nachrichten: mehr als n pro Sekunde (mit Reserve) heisst zu viel */
+  const meter = (n, burst) => { let k = burst, t = performance.now(); return () => { const q = performance.now(); k = Math.min(burst, k + (q - t) / 1000 * n); t = q; return --k >= 0; }; };
+
+  // ---------- Passwort: gespeichert und verschickt wird nie das Passwort selbst ----------
+  const hex = b => Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join(''), rnd = n => hex(crypto.getRandomValues(new Uint8Array(n))), enc = s => new TextEncoder().encode(s);
+  const derive = async (pw, salt) => hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc('supermoto' + salt), iterations: 60000 }, await crypto.subtle.importKey('raw', enc(pw.normalize('NFC')), 'PBKDF2', false, ['deriveBits']), 256));
+  const proof = async (key, nonce) => hex(await crypto.subtle.digest('SHA-256', enc(key + ':' + nonce)));
+
+  // ---------- PeerJS erst laden, wenn jemand mit Freunden fahren will ----------
+  let libP = null;
+  const lib = () => libP || (libP = new Promise((ok, no) => {
+    if (!window.isSecureContext || !window.crypto || !crypto.subtle) return no(err('secure')); if (!window.RTCPeerConnection) return no(err('rtc')); if (window.Peer) return ok();
+    const s = document.createElement('script'); s.src = LIB.src; s.integrity = LIB.sri; s.crossOrigin = 'anonymous'; s.onload = () => window.Peer ? ok() : no(err('lib')); s.onerror = () => { s.remove(); no(err('lib')); }; document.head.appendChild(s);
+  }).catch(e => { libP = null; throw e; }));
+  /** Beim Vermittler anmelden. id leer = beliebiger Name */
+  const open = async id => {
+    await lib();
+    return new Promise((ok, no) => {
+      const p = id ? new window.Peer(id, { debug: 0 }) : new window.Peer({ debug: 0 }); let done = false;
+      const fail = c => { if (done) return; done = true; clearTimeout(tm); try { p.destroy(); } catch (e) { /* schon weg */ } no(err(c)); }, tm = setTimeout(() => fail('net'), 12000);
+      p.on('open', () => { if (done) return; done = true; clearTimeout(tm); ok(p); });
+      p.on('error', e => { if (!done) fail(e.type === 'unavailable-id' ? 'taken' : e.type === 'browser-incompatible' ? 'rtc' : 'net'); });
+    });
+  };
+  /** Bricht nur die Leitung zum Vermittler ab, bleiben bestehende Verbindungen heil; danach wieder anmelden */
+  const keep = (p, dead) => { let k = 0; p.on('disconnected', () => { if (p.destroyed) return; setTimeout(() => { if (!p.destroyed && p.disconnected) try { p.reconnect(); } catch (e) { /* gleich nochmals */ } }, Math.min(20000, 1500 * 1.6 ** k++)); }); p.on('open', () => { k = 0; }); p.on('close', () => dead && dead()); };
+  const send = (c, m) => { try { if (c && c.open) c.send(JSON.stringify(m)); } catch (e) { /* Verbindung geht gerade zu */ } };
+  const shut = c => { try { c.close(); } catch (e) { /* schon zu */ } };
+  /** Zweiter Kanal auf derselben Verbindung, ohne erneutes Aushandeln */
+  const lane = (conn, cb) => { try { const ch = conn.peerConnection.createDataChannel('lage', { negotiated: true, id: 9, ordered: false, maxRetransmits: 0 }), ok = meter(150, 300); ch.binaryType = 'arraybuffer'; ch.onmessage = e => { if (e.data instanceof ArrayBuffer && e.data.byteLength > 1 && e.data.byteLength <= 2048 && ok()) cb(e.data); }; return ch; } catch (e) { console.warn('Lage-Kanal:', e); return null; } };
+  const push = (ch, buf) => { try { if (ch && ch.readyState === 'open' && ch.bufferedAmount < 24000) ch.send(buf); } catch (e) { /* zu */ } };
+
+  // ---------- Sitzung: überlebt den Seitenwechsel, nicht das Schliessen des Tabs ----------
+  const store = s => { try { s ? sessionStorage.setItem(KEY, JSON.stringify(s)) : sessionStorage.removeItem(KEY); } catch (e) { /* privat */ } };
+  const load = () => { try { const s = JSON.parse(sessionStorage.getItem(KEY)); return s && s.v === PROTO ? s : null; } catch (e) { return null; } };
+
+  const emitter = o => { const L = {}; o.on = (n, f) => { (L[n] = L[n] || []).push(f); return o; }; o.emit = (n, ...a) => (L[n] || []).forEach(f => { try { f(...a); } catch (e) { console.error(e); } }); return o; };
+  const lobbyName = l => { const b = window.Bikes.get(l.bike); return (b ? b.name : 'Lobby') + ' · ' + String(l.nr).padStart(2, '0'); };
+
+  // ===================================================================
+  // HOST
+  // ===================================================================
+  function hostRoom(s) {
+    // s: { nr, seed, start, ride, salt, key, slot, tokens: {id: Ausweis}, members: [{id, bike}] }
+    const R = emitter({ role: 'host', id: 0, nr: s.nr, seed: s.seed, phase: s.phase || 'lobby', members: [], name: '', closed: false, online: true }), M = new Map(), conns = new Set(), peers = new Set(), fails = [];
+    s.members.forEach(m => M.set(m.id, { id: m.id, bike: m.bike, stat: m.id ? 'laden' : 'lobby', conn: null, lane: null, seen: performance.now(), lost: m.id ? performance.now() : 0 }));
+    const lockUntil = () => { const t = performance.now(); while (fails.length && t - fails[0] > 60000) fails.shift(); return fails.length >= 15; };
+    const list = () => [...M.values()].sort((a, b) => a.id - b.id), wire = () => list().map(m => [m.id, m.bike, m.id === 0 || m.conn ? 1 : 0, STAT.indexOf(m.stat)]);
+    const info = () => ({ t: 'info', p: PROTO, bike: M.get(0).bike, nr: s.nr, n: M.size, max: MAX, ph: R.phase === 'ride' ? 1 : 0 });
+    const save = () => store({ v: PROTO, role: 'host', phase: R.phase, nr: s.nr, seed: s.seed, start: s.start, ride: s.ride, salt: s.salt, key: s.key, slot: s.slot, tokens: s.tokens, members: list().map(m => ({ id: m.id, bike: m.bike })) });
+    const tell = () => { R.members = membersOk(wire()) || []; R.name = lobbyName({ bike: M.get(0).bike, nr: s.nr }); if (R.phase === 'ride') save(); const m = { t: 'room', ph: R.phase === 'ride' ? 1 : 0, nr: s.nr, m: wire() }, i = info(); conns.forEach(c => c.id ? send(c.conn, m) : c.hi && send(c.conn, i)); R.emit('room'); };
+    const leave = (id, now) => { const m = M.get(id); if (!m || !id) return; if (m.conn) { const c = m.conn; m.conn = null; m.lane = null; c.id = null; } if (now || R.phase !== 'ride') { M.delete(id); delete s.tokens[id]; R.emit('left', id); } else m.lost = performance.now(); tell(); };
+    const admit = (c, id, bike) => {
+      let m = M.get(id); if (!m) M.set(id, m = { id }); const old = m.conn; if (old && old !== c) { old.id = null; send(old.conn, { t: 'no', w: 'twice' }); setTimeout(() => shut(old.conn), 300); }
+      m.bike = bike; m.conn = c; m.lost = 0; m.seen = performance.now(); if (!m.stat || R.phase === 'lobby') m.stat = R.phase === 'ride' ? 'laden' : 'lobby'; s.tokens[id] = s.tokens[id] || rnd(16); c.id = id;
+      m.lane = lane(c.conn, b => { if (M.get(id) !== m || m.conn !== c) return; m.seen = performance.now(); const u = new Uint8Array(b);
+        if (u[0] === 20 && b.byteLength === 9) { const v = new DataView(new ArrayBuffer(17)); v.setUint8(0, 21); v.setFloat64(1, new DataView(b).getFloat64(1)); v.setFloat64(9, R.now()); push(m.lane, v.buffer); }      // Uhrenabgleich
+        else if (u[0] === 1 && b.byteLength <= 96) { u[1] = id; M.forEach(o => { if (o.id && o.id !== id) push(o.lane, b); }); R.emit('lage', id, b); } });      // Lage eines Gastes: Absender eintragen, an die anderen weiterreichen
+      send(c.conn, { t: 'in', id, tok: s.tokens[id], ph: R.phase === 'ride' ? 1 : 0, nr: s.nr, seed: s.seed, start: s.start, ride: s.ride || '', m: wire() }); tell(); R.emit('came', id);
+    };
+    const onMsg = async (c, m) => {
+      if (!m || R.closed) return;
+      if (m.t === 'hi') { if (m.p !== PROTO) { send(c.conn, { t: 'no', w: 'ver' }); return; } c.hi = true; send(c.conn, info()); }
+      else if (m.t === 'join' && !c.id && bikeOk(m.bike)) {
+        if (M.size >= MAX) return send(c.conn, { t: 'no', w: 'full' }); if (c.tries >= 5 || lockUntil()) return send(c.conn, { t: 'no', w: 'wait' });
+        c.bike = m.bike; c.nonce = rnd(16); send(c.conn, { t: 'salt', s: s.salt, n: c.nonce });
+      } else if (m.t === 'key' && !c.id && c.nonce && hexOk(m.h, 64)) {
+        const n = c.nonce; c.nonce = null; const good = await proof(s.key, n); if (R.closed || c.id || !c.conn.open) return;
+        if (m.h !== good) { c.tries++; fails.push(performance.now()); await sleep(600); return send(c.conn, { t: 'no', w: c.tries >= 5 ? 'wait' : 'pw' }); }
+        let id = 1; while (M.has(id)) id++; if (id >= MAX) return send(c.conn, { t: 'no', w: 'full' }); admit(c, id, c.bike);
+      } else if (m.t === 'back' && !c.id && int(m.id, 1, MAX - 1) && hexOk(m.tok, 32) && bikeOk(m.bike)) { if (s.tokens[m.id] === m.tok && (M.has(m.id) || M.size < MAX)) admit(c, m.id, m.bike); else send(c.conn, { t: 'no', w: 'gone' }); }
+      else if (c.id) {
+        const q = M.get(c.id); if (!q || q.conn !== c) return; q.seen = performance.now();
+        if (m.t === 'bike' && bikeOk(m.bike) && R.phase === 'lobby') { q.bike = m.bike; tell(); } else if (m.t === 'stat' && int(m.s, 0, 2)) { q.stat = STAT[m.s]; tell(); } else if (m.t === 'bye') leave(c.id, true);
+      }
+    };
+    const accept = conn => {
+      if (R.closed || conns.size >= 40 || conn.serialization !== 'raw') return void setTimeout(() => shut(conn), 50);
+      const c = { conn, id: null, nonce: null, tries: 0, hi: false, bike: null }, ok = meter(12, 30); conns.add(c);
+      const gone = () => { if (!conns.delete(c)) return; if (c.id && M.get(c.id) && M.get(c.id).conn === c) leave(c.id, false); };
+      conn.on('data', d => { if (!ok()) { shut(conn); gone(); return; } onMsg(c, parse(d)); }); conn.on('close', gone); conn.on('error', gone); setTimeout(() => { if (!conn.open) { shut(conn); gone(); } }, 20000);
+    };
+    const add = p => { peers.add(p); p.on('connection', accept); p.on('error', () => {}); return p; };
+    /** Platz in der Lobbyliste belegen */
+    const claim = async () => {
+      const order = Array.from({ length: SLOTS }, (_, i) => i + 1); if (s.slot) order.sort((a, b) => (b === s.slot) - (a === s.slot));
+      for (const k of order) { if (R.closed) return; try { const p = add(await open(BASE + 'platz-' + k)); if (R.closed) return p.destroy(); s.slot = k; keep(p, () => { peers.delete(p); if (!R.closed) setTimeout(() => claim().catch(() => {}), 3000); }); return p; } catch (e) { if (e.code !== 'taken') throw e; } }
+      throw err('slots');
+    };
+    /** Geheimer Raum für die Fahrt; nach dem Neuladen ist der Name noch kurz besetzt */
+    const room = async () => { for (let k = 0; !R.closed; k++) { try { const p = add(await open(BASE + 'fahrt-' + s.ride)); if (R.closed) return p.destroy(); R.online = true; R.emit('net', true); keep(p, () => { peers.delete(p); if (!R.closed) setTimeout(room, 2000); }); return p; } catch (e) { if (k === 1) { R.online = false; R.emit('net', false, e.code === 'taken' ? 'net' : e.code); } await sleep(Math.min(15000, 1200 + k * 900)); } } };
+    const wd = setInterval(() => { const t = performance.now(); M.forEach(m => { if (!m.id) return; if (m.conn && R.phase === 'ride' && t - m.seen > (m.stat === 'fahrt' ? 15000 : 90000)) shut(m.conn.conn), leave(m.id, false); else if (!m.conn && t - m.lost > 180000) leave(m.id, true); }); }, 2000);
+    const base = Date.now() - performance.now(); R.now = () => Math.max(0, base + performance.now() - s.start); R.synced = true;
+    R.setBike = id => { if (bikeOk(id) && M.get(0).bike !== id && R.phase === 'lobby') { M.get(0).bike = id; tell(); } };
+    R.setStat = k => { M.get(0).stat = k; tell(); };
+    R.cast = buf => { M.forEach(m => { if (m.id) push(m.lane, buf); }); };
+    R.send = (id, buf) => { const m = M.get(id); if (m) push(m.lane, buf); };
+    R.go = () => { if (R.phase === 'ride') return; R.phase = 'ride'; s.ride = rnd(12); s.start = Date.now(); s.slot = s.slot || 0; save(); conns.forEach(c => { if (c.id) send(c.conn, { t: 'go', ride: s.ride, start: s.start, m: wire() }); }); setTimeout(() => { R.closed = true; clearInterval(wd); peers.forEach(p => p.destroy()); R.emit('go'); }, 350); };
+    R.leave = () => { if (R.closed) return; conns.forEach(c => { if (c.id) send(c.conn, { t: 'end' }); }); R.closed = true; clearInterval(wd); store(null); setTimeout(() => peers.forEach(p => p.destroy()), 250); };
+    R.drop = () => { R.closed = true; clearInterval(wd); peers.forEach(p => p.destroy()); };
+    tell(); return Object.assign(R, { _claim: claim, _room: room });
+  }
+
+  // ===================================================================
+  // GAST
+  // ===================================================================
+  function guestRoom(s, first) {
+    // s: { id, tok, nr, seed, start, ride, members, phase, bike }
+    const R = emitter({ role: 'gast', id: s.id, nr: s.nr, seed: s.seed, phase: s.phase, members: s.members, name: '', closed: false, online: !!first }); let conn = null, ch = null, peer = null, stat = 'lobby', seen = performance.now(), offs = [], off = null, pingT = null;
+    const save = () => store({ v: PROTO, role: 'gast', id: s.id, tok: s.tok, nr: s.nr, seed: s.seed, start: s.start, ride: s.ride, members: R.members.map(m => ({ id: m.id, bike: m.bike })), bike: s.bike });
+    const paint = () => { const h = R.members.find(m => m.id === 0); R.name = lobbyName({ bike: h ? h.bike : '', nr: s.nr }); }; paint();
+    const end = code => { if (R.closed) return; R.closed = true; R.online = false; clearInterval(pingT); store(null); R.emit('end', code, TEXT[code]); setTimeout(() => peer && peer.destroy(), 200); };
+    // Uhr des Hosts: die schnellste Antwort der letzten Pings ist die genaueste
+    const pong = b => { const v = new DataView(b); if (b.byteLength !== 17) return; const t0 = v.getFloat64(1), th = v.getFloat64(9), t = performance.now(), rtt = t - t0; if (!(rtt >= 0 && rtt < 5000) || !Number.isFinite(th) || th < 0 || th > 1e9) return; offs.push([rtt, th + rtt / 2 - t]); if (offs.length > 10) offs.shift(); const best = offs.reduce((a, q) => q[0] < a[0] ? q : a); off = off === null || Math.abs(best[1] - off) > 400 ? best[1] : off + (best[1] - off) * 0.25; R.rtt = best[0]; };
+    const base = Date.now() - performance.now(); R.now = () => Math.max(0, off === null ? base + performance.now() - s.start : off + performance.now()); Object.defineProperty(R, 'synced', { get: () => off !== null });
+    const ping = () => { const v = new DataView(new ArrayBuffer(9)); v.setUint8(0, 20); v.setFloat64(1, performance.now()); push(ch, v.buffer); };
+    const wire = c => {
+      conn = c; seen = performance.now(); offs = []; ch = lane(c, b => { seen = performance.now(); if (new Uint8Array(b)[0] === 21) pong(b); else R.emit('lage', 0, b); }); clearInterval(pingT); if (s.phase === 'ride') { let k = 0; pingT = setInterval(() => { if (k++ < 12 || k % 5 === 0) ping(); if (performance.now() - seen > 15000 && stat === 'fahrt') lost(); }, 300); }
+    };
+    const onMsg = m => {
+      if (!m || R.closed) return; seen = performance.now();
+      if (m.t === 'room') { const l = membersOk(m.m); if (!l) return; if (int(m.nr, 1, 99)) s.nr = R.nr = m.nr; R.members = l; paint(); if (s.phase === 'ride') save(); R.emit('room'); }
+      else if (m.t === 'go' && hexOk(m.ride, 24) && Number.isFinite(m.start) && s.phase === 'lobby') { const l = membersOk(m.m); if (l) R.members = l; s.ride = m.ride; s.start = m.start; s.phase = R.phase = 'ride'; save(); R.closed = true; setTimeout(() => { peer && peer.destroy(); R.emit('go'); }, 150); }
+      else if (m.t === 'end') end(s.phase === 'ride' ? 'over' : 'gone'); else if (m.t === 'no' && m.w === 'twice') end('twice');
+    };
+    function lost() { const c = conn; if (!c || R.closed) return; conn = null; ch = null; shut(c); R.online = false; if (s.phase === 'ride') { R.emit('net', false, 'lost'); again(90000); } else end('lost'); }
+    const hook = c => { const ok = meter(30, 80); c.on('data', d => { if (conn === c && ok()) onMsg(parse(d)); }); c.on('close', () => { if (conn === c) lost(); }); c.on('error', () => { if (conn === c) lost(); }); };
+    /** Mit dem Ausweis zurück in den Raum, bis es klappt oder die Zeit um ist */
+    let busy = false;
+    async function again(ms) {
+      if (busy) return; busy = true; const until = performance.now() + ms; let why = 'time';
+      while (!R.closed && !conn && performance.now() < until) {
+        try {
+          if (!peer || peer.destroyed || peer.disconnected) { if (peer) peer.destroy(); peer = await open(); peer.on('error', () => {}); }
+          await new Promise((ok, no) => {
+            const c = peer.connect(BASE + 'fahrt-' + s.ride, OPT), tm = setTimeout(() => bad('time'), 9000), away = e => { if (e.type === 'peer-unavailable') bad('gone'); };
+            const bad = w => { clearTimeout(tm); peer.off('error', away); shut(c); no(err(w)); }; peer.on('error', away);
+            c.on('open', () => send(c, { t: 'back', id: s.id, tok: s.tok, bike: s.bike })); c.on('close', () => bad('lost'));
+            c.on('data', d => { if (conn === c) return; const m = parse(d); if (!m) return; if (m.t === 'no') { bad(m.w === 'gone' ? 'out' : 'lost'); return; } if (m.t !== 'in') return; const l = membersOk(m.m); if (!l || R.closed) return bad('lost'); clearTimeout(tm); peer.off('error', away); if (Number.isFinite(m.start)) s.start = m.start; R.members = l; paint(); wire(c); hook(c); R.online = true; send(c, { t: 'stat', s: STAT.indexOf(stat) }); save(); R.emit('net', true); R.emit('room'); ok(); });
+          });
+        } catch (e) { if (e.code === 'out') { busy = false; return end('gone'); } why = e.code === 'gone' ? 'lost' : e.code; await sleep(1500); }
+      }
+      busy = false; if (!conn && !R.closed) end(why);
+    }
+    R.setBike = id => { if (bikeOk(id) && s.bike !== id && s.phase === 'lobby') { s.bike = id; send(conn, { t: 'bike', bike: id }); } };
+    R.setStat = k => { stat = k; send(conn, { t: 'stat', s: STAT.indexOf(k) }); };
+    R.cast = buf => push(ch, buf);
+    R.leave = () => { if (R.closed) return; send(conn, { t: 'bye' }); R.closed = true; clearInterval(pingT); store(null); setTimeout(() => peer && peer.destroy(), 250); };
+    R.drop = () => { R.closed = true; clearInterval(pingT); peer && peer.destroy(); };
+    if (first) { peer = first.peer; wire(first.conn); hook(first.conn); if (s.phase === 'ride') save(); }
+    return Object.assign(R, { _again: again });
+  }
+
+  // ===================================================================
+  // LOBBYLISTE
+  // ===================================================================
+  /** Klopft laufend an allen Plätzen an. cb(liste, zustand) nach jeder Änderung */
+  async function browse(cb) {
+    const peer = await open(), S = Array.from({ length: SLOTS }, (_, i) => ({ k: i + 1, conn: null, next: 0, info: null, wait: null })); let stop = false, round = 0, blocked = false, taken = null;
+    const out = () => { if (!stop) cb(S.filter(q => q.info).map(q => Object.assign({ slot: q.k, name: lobbyName(q.info) }, q.info)), { ready: round > 1, blocked }); };
+    const free = (q, ms) => { const c = q.conn, had = q.info; q.conn = q.info = null; q.next = performance.now() + ms; clearTimeout(q.tm); if (q.wait) { const w = q.wait; q.wait = null; w.no(err('lost')); } if (c) shut(c); if (had) out(); };
+    peer.on('error', e => { if (e.type !== 'peer-unavailable') return; const m = /platz-(\d)$/.exec(e.message || ''), q = m && S[+m[1] - 1]; if (q && !q.info) free(q, 2500); });
+    keep(peer, null);
+    const knock = q => {
+      const c = q.conn = peer.connect(BASE + 'platz-' + q.k, OPT); if (!c) { free(q, 4000); return; } const mine = () => q.conn === c && !stop, ok = meter(30, 80);
+      q.tm = setTimeout(() => { if (mine() && !q.info) { blocked = true; free(q, 6000); out(); } }, 10000);
+      c.on('open', () => { if (mine()) send(c, { t: 'hi', p: PROTO }); }); c.on('close', () => { if (mine()) free(q, 1500); }); c.on('error', () => { if (mine()) free(q, 3000); });
+      c.on('data', d => {
+        if (!mine() || !ok()) return; const m = parse(d); if (!m) return;
+        if (m.t === 'info') { if (m.p !== PROTO || !bikeOk(m.bike) || !int(m.nr, 1, 99) || !int(m.n, 1, MAX) || !int(m.max, 1, MAX) || !int(m.ph, 0, 1)) return; clearTimeout(q.tm); blocked = false; q.info = { bike: m.bike, nr: m.nr, n: m.n, max: m.max, ride: !!m.ph }; out(); }
+        else if (q.wait) q.wait.msg(m);
+      });
+    };
+    const tick = () => { if (stop || peer.destroyed || peer.disconnected) return; const t = performance.now(); round++; S.forEach(q => { if (!q.conn && t >= q.next) knock(q); }); if (round === 2 || round === 4) out(); }, iv = setInterval(tick, 900); tick();
+    return {
+      stop() { if (stop) return; stop = true; clearInterval(iv); S.forEach(q => { clearTimeout(q.tm); if (q.conn && q.conn !== taken) shut(q.conn); }); if (!taken) peer.destroy(); },
+      /** Beitreten: liefert den Raum oder wirft einen Fehler mit kurzem deutschem Text */
+      async join(slot, pw, bike) {
+        const q = S[slot - 1]; if (!q || !q.conn || !q.info) throw err('gone'); if (q.info.n >= q.info.max) throw err('full'); if (q.wait) throw err('wait'); const c = q.conn;
+        const m = await new Promise((ok, no) => {
+          const tm = setTimeout(() => { q.wait = null; no(err('time')); }, 15000), fin = f => v => { clearTimeout(tm); q.wait = null; f(v); };
+          q.wait = { no: fin(no), msg: async m => { if (m.t === 'salt' && hexOk(m.s, 32) && hexOk(m.n, 32)) send(c, { t: 'key', h: await proof(await derive(pw, m.s), m.n) }); else if (m.t === 'no') fin(no)(err(TEXT[m.w] ? m.w : 'gone')); else if (m.t === 'in') fin(ok)(m); } }; send(c, { t: 'join', bike });
+        });
+        const l = membersOk(m.m); if (!l || !int(m.id, 1, MAX - 1) || !hexOk(m.tok, 32) || !int(m.seed, 1, 2147483646) || !int(m.nr, 1, 99) || !Number.isFinite(m.start) || (m.ph ? !hexOk(m.ride, 24) : m.ride !== '')) throw err('ver');
+        taken = c; this.stop(); return guestRoom({ id: m.id, tok: m.tok, nr: m.nr, seed: m.seed, start: m.start, ride: m.ride, phase: m.ph ? 'ride' : 'lobby', members: l, bike }, { peer, conn: c });
+      }
+    };
+  }
+
+  return {
+    MAX, SLOTS, text: c => TEXT[c] || TEXT.net, lobbyName, browse,
+    /** Neue Lobby öffnen */
+    async host(pw, bike) {
+      await lib(); const salt = rnd(16), R = hostRoom({ nr: 10 + Math.floor(Math.random() * 90), seed: 1 + Math.floor(Math.random() * 2147483645), start: Date.now(), ride: '', salt, key: await derive(pw, salt), slot: 0, tokens: {}, members: [{ id: 0, bike }] });
+      try { await R._claim(); } catch (e) { R.drop(); store(null); throw e.code ? e : err('net'); } return R;
+    },
+    /** Im Spiel: Raum aus der Sitzung wieder aufnehmen (null = alleine) */
+    resume() {
+      const s = load(), ok = s && hexOk(s.ride, 24) && int(s.seed, 1, 2147483646) && int(s.nr, 1, 99) && Number.isFinite(s.start) && Array.isArray(s.members) && s.members.length && s.members.length <= MAX && s.members.every(m => m && int(m.id, 0, MAX - 1) && bikeOk(m.bike)); if (!ok) return null;
+      if (s.role === 'host') { if (!hexOk(s.key, 64) || !hexOk(s.salt, 32) || !s.tokens) return null; const R = hostRoom(Object.assign(s, { phase: 'ride' })); setTimeout(async () => { await R._room(); for (let k = 0; !R.closed; k++) { try { await R._claim(); break; } catch (e) { await sleep(8000 + k * 4000); } } }, 0); return R; }
+      if (!int(s.id, 1, MAX - 1) || !hexOk(s.tok, 32) || !bikeOk(s.bike)) return null;
+      const R = guestRoom(Object.assign(s, { phase: 'ride', members: s.members.map(m => ({ id: m.id, bike: m.bike, on: false, stat: 'laden' })) })); setTimeout(() => R._again(150000), 0); return R;
+    },
+    forget: () => store(null)
+  };
+})();
