@@ -108,17 +108,19 @@ window.Ride = {
       const W = mapC.width, k = 0.36 * W / 180;
       mctx.setTransform(1, 0, 0, 1, 0, 0); mctx.clearRect(0, 0, W, W); mctx.translate(W / 2, W / 2 + W * 0.12);
       const al = S.psi - Math.PI / 2; mctx.rotate(al);
-      const nl = $('.mapN'); nl.style.left = (90 + Math.sin(al) * 74) + 'px'; nl.style.top = (90 + 21.6 - Math.cos(al) * 74 - 6) + 'px';
+      const nl = $('.mapN'); nl.style.left = (90 + Math.sin(al) * 74) + 'px'; nl.style.top = (90 - Math.cos(al) * 74 - 9) + 'px';
       mctx.scale(k, k); mctx.translate(-S.x, -S.z); mctx.lineCap = 'round'; mctx.lineJoin = 'round';
-      mctx.fillStyle = 'rgba(236,235,230,.28)'; mctx.fillRect(L0.x0, L0.z0, L0.x1 - L0.x0, L0.z1 - L0.z0);
-      roadPaths.forEach(r => { mctx.strokeStyle = r.pass ? 'rgba(236,235,230,.9)' : 'rgba(236,235,230,.45)'; mctx.lineWidth = r.w * 0.8 + 3 / k; mctx.stroke(r.pth); });
-      mctx.fillStyle = '#e6e21f'; world.trk.jumps.forEach(j => { const q = world.trk.pts[j.i]; mctx.beginPath(); mctx.arc(q.x, q.z, 2.6 / k, 0, 7); mctx.fill(); });
-      mctx.setTransform(1, 0, 0, 1, 0, 0); const cx = W / 2, cy = W / 2 + W * 0.12;
-      mctx.fillStyle = '#e6e21f'; mctx.beginPath(); mctx.moveTo(cx, cy - 13); mctx.lineTo(cx + 8, cy + 8); mctx.lineTo(cx, cy + 3); mctx.lineTo(cx - 8, cy + 8); mctx.closePath(); mctx.fill();
-      if (shared()) friends.map(mctx, W, k, al);
+      mctx.fillStyle = 'rgba(226,242,255,.28)'; mctx.fillRect(L0.x0, L0.z0, L0.x1 - L0.x0, L0.z1 - L0.z0);
+      roadPaths.forEach(r => { mctx.strokeStyle = r.pass ? 'rgba(226,242,255,.9)' : 'rgba(226,242,255,.45)'; mctx.lineWidth = r.w * 0.8 + 3 / k; mctx.stroke(r.pth); });
+      mctx.fillStyle = '#7ddcff'; world.trk.jumps.forEach(j => { const q = world.trk.pts[j.i]; mctx.beginPath(); mctx.arc(q.x, q.z, 2.6 / k, 0, 7); mctx.fill(); });
+      mctx.setTransform(1, 0, 0, 1, 0, 0); const cx = W / 2, cy = W / 2 + W * 0.12; if (shared()) friends.map(mctx, W, k, al);
+      mctx.beginPath(); mctx.moveTo(cx, cy - 17); mctx.lineTo(cx + 11, cy + 11); mctx.lineTo(cx, cy + 5); mctx.lineTo(cx - 11, cy + 11); mctx.closePath(); mctx.lineJoin = 'round'; mctx.lineWidth = 7; mctx.strokeStyle = 'rgba(8,12,17,.9)'; mctx.stroke(); mctx.fillStyle = '#7ddcff'; mctx.fill();
     }
-    const ticks = $('#ticks');
-    for (let i = 0; i <= 50; i++) { const s = document.createElement('span'); if (i % 5 === 0) { s.className = 'maj'; const e = document.createElement('em'); e.textContent = i / 5; s.appendChild(e); } if (i >= 48) s.classList.add('red'); ticks.appendChild(s); }
+    // Tacho: Bogen über 270°, 0 bis 10'000 Umdrehungen, roter Bereich je Bike
+    { const at = (k, r) => { const w = (0.75 + 1.5 * k) * Math.PI; return [88 + Math.cos(w) * r, 88 + Math.sin(w) * r].map(v => v.toFixed(1)); }, arc = `M${at(0, 80)}A80 80 0 1 1 ${at(1, 80)}`, red = RED / 1e4;
+      document.querySelectorAll('#tach path').forEach(p => p.setAttribute('d', arc)); $('#rpmZone').style.strokeDasharray = `0 ${red * 100} ${100 - red * 100} 200`;
+      const svg = (n, o, x) => { const e = document.createElementNS('http://www.w3.org/2000/svg', n); for (const k in o) e.setAttribute(k, o[k]); if (x !== undefined) e.textContent = x; $('#ticks').append(e); };
+      for (let i = 0; i <= 20; i++) { const k = i / 20, big = i % 2 === 0, c = k >= red ? 'red' : '', p = at(k, 74), q = at(k, big ? 68 : 71); svg('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], class: c }); if (big) { const n = at(k, 59); svg('text', { x: n[0], y: n[1], class: c }, i / 2); } } }
 
     // ---------- Eingaben ----------
     const keys = new Set();
@@ -157,9 +159,9 @@ window.Ride = {
     const km = { open: false, listen: null, fromPause: false };
     function renderKeymap() {
       const g = $('#kmGrid'); g.innerHTML = '';
-      ACTIONS.forEach(([id, label], i) => {
+      ACTIONS.forEach(([id, label]) => {
         const row = document.createElement('div'); row.className = 'kmRow';
-        row.innerHTML = `<span class="no mono">${String(i + 1).padStart(2, '0')}</span><span class="t">${label}</span>`;
+        row.innerHTML = `<span class="t">${label}</span>`;
         for (let s = 0; s < 2; s++) {
           const b = document.createElement('button'), code = bind[id][s], on = km.listen && km.listen.id === id && km.listen.s === s;
           b.className = 'kmSlot' + (code ? '' : ' empty') + (on ? ' listen' : ''); b.textContent = on ? 'Taste …' : keyName(code);
@@ -262,7 +264,7 @@ window.Ride = {
       if (manual) flash('Weiter', '', false, 0.7);
     }
     // Pause-Menü
-    if (friends) { const a = document.querySelector('.prow[data-a="top"]'), b = a.cloneNode(true); b.dataset.a = 'mate'; b.querySelector('.t').textContent = 'Zum Mitfahrer'; b.querySelector('.v').textContent = ''; b.querySelector('.v').id = 'pMate'; a.after(b); document.querySelectorAll('.prow .no').forEach((n, i) => { n.textContent = String(i + 1).padStart(2, '0'); }); }
+    if (friends) { const a = document.querySelector('.prow[data-a="top"]'), b = a.cloneNode(true); b.dataset.a = 'mate'; b.querySelector('.t').textContent = 'Zum Mitfahrer'; b.querySelector('.v').textContent = ''; b.querySelector('.v').id = 'pMate'; a.after(b); }
     const prows = [...document.querySelectorAll('.prow')]; let pf = 0;
     const setPF = i => { pf = (i + prows.length) % prows.length; prows.forEach((r, k) => r.classList.toggle('focus', k === pf)); };
     prows.forEach((r, i) => { r.addEventListener('mouseenter', () => setPF(i)); r.addEventListener('click', () => pauseAction(r.dataset.a)); });
@@ -378,9 +380,9 @@ window.Ride = {
     function updateHUD(dt) {
       hudT += dt; const rpm = ph.rpm, W = S.wheelie, c = tricks.combo, a = S.th - S.gp;
       el.spd.textContent = Math.round(ph.speedKmh); el.gear.textContent = S.gear === 0 ? 'N' : S.gear; el.gear.classList.toggle('shift', rpm > RED && S.gear < 6);
-      el.fill.style.width = clamp(rpm / 100, 0, 100) + '%'; el.fill.className = 'fill' + (S.limiter ? ' lim' : rpm > RED ? ' hot' : '');
+      el.fill.style.strokeDashoffset = 100 - clamp(rpm / 100, 0, 100); el.fill.setAttribute('class', 'fill' + (S.limiter ? ' lim' : rpm > RED ? ' hot' : ''));
       if (hudT > 0.08) { hudT = 0; el.rpm.textContent = Math.round(rpm / 50) * 50; el.lean.textContent = Math.round(Math.abs(S.phi) * 57.3) + '°'; el.pitch.textContent = Math.round(a * 57.3) + '°'; const t = st.now; el.tc.textContent = `${p2(t / 3600)}:${p2(t / 60 % 60)}:${p2(t % 60)}:${p2(t % 1 * 60)}`; drawMap(); }
-      el.bT.style.setProperty('--v', (S.thrUse * 100) + '%'); el.bF.style.setProperty('--v', (S.bFUse * 100) + '%'); el.bR.style.setProperty('--v', (S.bRUse * 100) + '%'); el.bC.style.setProperty('--v', (S.clutch * 100) + '%');
+      el.bT.style.setProperty('--v', S.thrUse.toFixed(3)); el.bF.style.setProperty('--v', S.bFUse.toFixed(3)); el.bR.style.setProperty('--v', S.bRUse.toFixed(3)); el.bC.style.setProperty('--v', S.clutch.toFixed(3));
       el.wheelie.classList.toggle('on', W.on);
       if (W.on) { el.wT.textContent = W.t.toFixed(1); el.wD.textContent = W.d.toFixed(0) + ' m'; el.wA.textContent = Math.round(a * 57.3) + '°'; el.wM.style.left = clamp(a * 57.3 / 1.15, 0, 100) + '%'; el.wheelie.classList.toggle('bal', Math.abs(a - S.bpN) < 0.07); el.wheelie.classList.toggle('over', a > S.bpN + 0.3); if (Math.abs(bpShown - S.bpN) > 0.004) { bpShown = S.bpN; $('#wZone').style.left = (bpShown - 0.07) * 57.3 / 1.15 + '%'; } }
       if (st.bankT > 0) st.bankT -= dt;
@@ -392,13 +394,27 @@ window.Ride = {
       if (st.clipHint > 0) { st.clipHint -= dt; if (st.clipHint <= 0) $('#clipTip').classList.remove('show'); }
     }
 
+    // ---------- Glas im HUD: Lage der Flächen an den Abschluss-Durchgang geben ----------
+    const panes = [...document.querySelectorAll('#hud [data-g]')].map(e => ({ e, fades: ['wheelie', 'combo', 'goal', 'msg', 'clipTip'].includes(e.id), css: getComputedStyle(e) }));
+    st.panes = [];                                                                            // auch die Schilder der Mitfahrer weichen diesen Flächen aus
+    function glass(on) {
+      const show = on && !st.paused; if (st.ruht !== st.paused) { st.ruht = st.paused; document.body.classList.toggle('ruht', st.paused); }
+      const U = post && post.uniforms; st.panes.length = 0; let n = 0;
+      if (show) for (const p of panes) {
+        const a = p.fades ? +p.css.opacity : 1; if (a < 0.02) continue; const b = p.e.getBoundingClientRect(); if (!b.width) continue;
+        st.panes.push(b); if (U) { U.uGl.value[n].set(b.left + b.width / 2, b.top + b.height / 2, b.width / 2, b.height / 2); U.uGr.value[n].set(Math.min(parseFloat(p.css.borderTopLeftRadius) * (p.css.borderTopLeftRadius.endsWith('%') ? b.width / 100 : b.width / p.e.offsetWidth), b.height / 2), a); } n++;
+      }
+      if (U) { U.uGN.value = n; U.uView.value.set(innerWidth, innerHeight); post.glass = n > 0; }
+    }
+
     // ---------- Nachbearbeitung: Fischauge, Tempo-Unschärfe, Gegenlicht, Farbstimmung ----------
     let post = null;
     try {
       post = window.RidePost(THREE, renderer, scene, camera, {
-        uniforms: { uPrev: { value: new THREE.Matrix4() }, uRel: { value: new THREE.Matrix4() }, uBike: { value: new THREE.Vector4() }, uGnd: { value: new THREE.Vector4(0, 1, 0, 0) }, uExp: { value: 0 }, uTime: { value: 0 }, uAspect: { value: innerWidth / innerHeight }, uFish: { value: 0 }, uTan: { value: 1 }, uSun: { value: new THREE.Vector3() }, uFull: { value: 0 }, ...(friends ? { uB2: { value: Array.from({ length: friends.max }, () => new THREE.Vector4()) }, uG2: { value: Array.from({ length: friends.max }, () => new THREE.Vector4(0, 1, 0, 0)) }, uK2: { value: new Array(friends.max).fill(0) } } : {}) },
-        fragmentShader: (friends ? '#define MATES ' + friends.max : '') + `
+        uniforms: { uPrev: { value: new THREE.Matrix4() }, uRel: { value: new THREE.Matrix4() }, uBike: { value: new THREE.Vector4() }, uGnd: { value: new THREE.Vector4(0, 1, 0, 0) }, uExp: { value: 0 }, uTime: { value: 0 }, uAspect: { value: innerWidth / innerHeight }, uFish: { value: 0 }, uTan: { value: 1 }, uSun: { value: new THREE.Vector3() }, uFull: { value: 0 }, uView: { value: new THREE.Vector2(1, 1) }, uGN: { value: 0 }, uGl: { value: panes.map(() => new THREE.Vector4()) }, uGr: { value: panes.map(() => new THREE.Vector2()) }, ...(friends ? { uB2: { value: Array.from({ length: friends.max }, () => new THREE.Vector4()) }, uG2: { value: Array.from({ length: friends.max }, () => new THREE.Vector4(0, 1, 0, 0)) }, uK2: { value: new Array(friends.max).fill(0) } } : {}) },
+        fragmentShader: '#define PANES ' + panes.length + '\n' + (friends ? '#define MATES ' + friends.max : '') + `
           uniform sampler2D tDiffuse, tB1, tB2; uniform float uBloom; uniform highp sampler2D tDepth; uniform mat4 uPrev, uRel; uniform vec4 uBike, uGnd; uniform float uExp, uTime, uAspect, uFish, uTan, uFull; uniform vec3 uSun; varying vec2 vUv;
+          uniform sampler2D tG; uniform vec2 uView, uGr[PANES]; uniform vec4 uGl[PANES]; uniform int uGN;
           vec3 S(vec2 u) { return min(texture2D(tDiffuse, clamp(u, 0.001, 0.999)).rgb, vec3(40.0)); }
           float Z(vec2 u) { return texture2D(tDepth, clamp(u, 0.001, 0.999)).r; }
           // Gehört der Bildpunkt zu Motorrad oder Fahrer? Die bewegen sich mit der Kamera und bleiben scharf
@@ -415,12 +431,20 @@ window.Ride = {
             float rs = mix(r, tan(r * half_) / (uTan * R), uFish); vec2 uv = (p * (rs / max(r, 1e-4))) / (as * 2.0) + 0.5;      // Weitwinkel wie eine Action-Kamera
             // Bewegungsunschärfe wie bei einer echten Kamera: Wo war dieser Punkt einen Moment vorher?
             // Nahes zieht vorbei, Fernes bleibt scharf, egal wohin man schaut. Alle Farben laufen gleich.
+            // Glasfläche unter diesem Punkt? ga = Deckkraft, gd = Abstand zum Rand, gn = Richtung nach aussen
+            float ga = 0.0, gd = 0.0, gh = 0.0; vec2 gn = vec2(0.0), sp = vec2(vUv.x, 1.0 - vUv.y) * uView;
+            for (int i = 0; i < PANES; i++) { if (i >= uGN) break; vec4 b = uGl[i]; vec2 d = sp - b.xy, e = abs(d) - b.zw; if (max(e.x, e.y) > 0.5) continue;
+              float gr = uGr[i].x; e += gr; float sd = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - gr; if (sd > 0.5) continue;
+              ga = uGr[i].y * clamp(0.5 - sd, 0.0, 1.0); gd = -sd; gh = d.y / b.w; gn = (e.x > 0.0 && e.y > 0.0 ? normalize(e) : e.x > e.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * sign(d); }
             float dn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)) + uTime * 7.13)), z = Z(uv);
             vec4 pr = uPrev * vec4(vec3(uv, z) * 2.0 - 1.0, 1.0); vec2 vel = pr.w > 0.0 ? (uv - (pr.xy / pr.w * 0.5 + 0.5)) * uExp : vec2(0.0);
             float len = length(vel * as); vel *= 1.0 / (1.0 + len / 0.075); len = length(vel * as);
             vec3 col = S(uv);
-            if (len > 0.0012) { float kp = 1.0 - bike(uv, z); vel *= kp;
+            if (len > 0.0012 && ga < 0.99) { float kp = 1.0 - bike(uv, z); vel *= kp;
               if (kp > 0.02) { float ws = 1.0; for (int i = 0; i < 10; i++) { vec2 u = uv + vel * ((float(i) + dn) / 10.0 - 0.5); float w = 1.0 - bike(u, Z(u)); col += S(u) * w; ws += w; } col /= ws; } }
+            if (ga > 0.0) { // Dickes Glas: innen weich, am Rand wird das Bild nach innen gebogen und bleibt schärfer
+              float ed = 1.0 - clamp(gd / 17.0, 0.0, 1.0); vec2 bend = -gn * ed * ed * 34.0 / uView; vec2 gu = clamp(uv + vec2(bend.x, -bend.y), 0.001, 0.999);
+              col = mix(col, mix(texture2D(tG, gu).rgb, S(gu), 0.55 * ed * ed), ga); }
             col += (texture2D(tB1, uv).rgb * 0.45 + texture2D(tB2, uv).rgb * 0.55) * uBloom;
             // Gegenlicht: Schleier, Streifen und Linsenflecken, nur wenn die Sonne wirklich sichtbar ist
             if (uSun.z > 0.0) { vec3 q = S(uSun.xy) + S(uSun.xy + vec2(0.004, 0.0)) + S(uSun.xy - vec2(0.004, 0.0)); float vis = smoothstep(3.0, 9.0, dot(q, vec3(0.333))) * uSun.z; vec2 f = (uv - uSun.xy) * as; float l = length(f);
@@ -428,14 +452,19 @@ window.Ride = {
               for (int i = 0; i < 4; i++) { float k = 0.5 + float(i) * 0.42; vec2 g = (uv - (uSun.xy + (vec2(0.5) - uSun.xy) * 2.0 * k * 0.72)) * as; float z = 0.035 + 0.03 * float(i); col += mix(vec3(0.5, 0.9, 0.6), vec3(1.0, 0.55, 0.3), float(i) / 3.0) * vis * 0.045 * smoothstep(z, z * 0.82, length(g)); } }
             // Farbe: satter, knackiger Action-Kamera-Look
             float l = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = max(vec3(0.0), mix(vec3(l), col, 1.32 + uFull * 0.16)); col = pow(col / 0.2, vec3(1.24)) * 0.2; col *= mix(vec3(0.94, 0.99, 1.06), vec3(1.05, 1.0, 0.94), smoothstep(0.04, 0.7, l));
-            col = mix(col, col * vec3(1.12, 1.03, 0.86), uFull * smoothstep(0.35, 1.0, r));
+            col = mix(col, col * vec3(0.84, 1.0, 1.16), uFull * smoothstep(0.35, 1.0, r));
             col *= 1.0 - 0.34 * smoothstep(0.5, 1.05, r); col += (dn - 0.5) * 0.014 * (0.3 + l);
             gl_FragColor = vec4(col, 1.0);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
+            if (ga > 0.0) { // Tönung hält die Schrift lesbar, auch vor weissen Wänden und Himmel; Licht kommt von oben links
+              vec3 c = gl_FragColor.rgb; c = max(vec3(0.0), mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 1.45)); float s = dot(gn, vec2(-0.6, -0.8)), k = exp(-gd / 2.6);
+              vec3 g = c * 0.3 + vec3(0.026, 0.037, 0.052) + vec3(0.8, 0.93, 1.0) * (k * (0.07 + 0.42 * pow(abs(s), 3.0)) + 0.035 * max(0.0, -gh) + 0.05 * exp(-gd / 11.0) * max(0.0, -s));
+              gl_FragColor.rgb = mix(gl_FragColor.rgb, g, ga); }
           }`
       }, { samples: weak ? 2 : 4 });
     } catch (e) { console.warn('Nachbearbeitung aus:', e); post = null; }
+    document.body.classList.toggle('flach', !post);
     const pv = new THREE.Vector3();
     const mV = new THREE.Matrix4(), mVP = new THREE.Matrix4(), mInv = new THREE.Matrix4(), mot = { vp: new THREE.Matrix4(), pos: new THREE.Vector3(), q: new THREE.Quaternion(), ok: false };
     function updatePost(dt, s, fish, speed) {
@@ -481,9 +510,9 @@ window.Ride = {
 
     // ---------- Start ----------
     setLoad(1, 'Bereit'); $('#introH').innerHTML = 'Bereit für<br>Full Send';
-    if (life.today.length) { const row = document.createElement('div'); row.innerHTML = `<span class="mute">Heute</span>${life.today.join(' · ')}`; $('#facts').prepend(row); }
+    if (life.today.length) { const row = document.createElement('div'); row.innerHTML = `<span>Heute</span>${life.today.join(' · ')}`; $('#facts').prepend(row); }
     if (wantMP) {
-      const row = document.createElement('div'), h = document.createElement('span'), txt = document.createElement('span'); h.className = 'mute'; h.textContent = 'Mitfahrer'; row.append(h, txt); $('#facts').prepend(row);
+      const row = document.createElement('div'), h = document.createElement('span'), txt = document.createElement('span'); h.textContent = 'Mitfahrer'; row.append(h, txt); $('#facts').prepend(row);
       const show = why => { if (st.started) return; txt.textContent = !room ? 'Die gemeinsame Fahrt ist nicht mehr da. Du fährst alleine, das Hauptmenü führt zurück zur Lobby' : why ? why + ' Du kannst alleine losfahren' : room.members.filter(m => m.id !== room.id).map(m => 'Fahrer ' + (m.id + 1) + ' · ' + window.Bikes.get(m.bike).name + (!m.on ? ' · noch nicht da' : m.stat === 'fahrt' ? ' · fährt' : ' · lädt')).join(' / ') || 'Noch niemand'; };
       if (friends) { friends.onChange = show; show(room.closed ? 'Verbindung zum Host verloren.' : ''); } else show();
     }
@@ -492,7 +521,7 @@ window.Ride = {
       camera.position.set(S.x - Math.cos(S.psi) * 9, S.y + 1.4, S.z + Math.sin(S.psi) * 9); camera.lookAt(S.x, S.y, S.z); camera.updateMatrixWorld(); friends.warm(true); rig.update(ph, 1 / 60); if (post) post.render(); else renderer.render(scene, camera); friends.warm(false);
       friends.background(dt => { for (let d = dt; d > 0.001; d -= 0.06) life.update(Math.min(d, 0.06), S, friends.world(false)); friends.step(dt, { frozen: true, muted: true }); });
     }
-    ['#go', '#facts'].forEach(q => $(q).classList.remove('hidden')); $('#intro').classList.add('ready'); $('#loadTxt').classList.add('hidden'); $('.introIn .loadbar').classList.add('hidden');
+    ['#go', '#facts'].forEach(q => $(q).classList.remove('hidden')); $('#intro').classList.add('ready'); $('#loadTxt').classList.add('hidden');
     $('#go').onclick = begin;
     function begin() {
       if (st.started) return; st.started = true; if (room && !room.closed) room.setStat('fahrt'); audio.start(); setSound(true); $('#intro').classList.add('gone'); $('#hud').classList.remove('hidden'); st.camInit = false; lockPointer(); goFull();
@@ -510,7 +539,7 @@ window.Ride = {
         const mp = shared(); if (mp) { life.update(raw, S, friends.world(false)); friends.step(raw, { frozen: true, show: false }); }
         const f = clips.step(raw, camera);
         if (!f) { endClip(); return; } if (friends) friends.play(f.mates, raw);
-        s = f.S; src = f; slow = clips.active.speed; showFP(false); rig.update(f, raw); fx.emit(raw * slow, s); fx.step(raw * slow); fish = 0.12; speed = 1 / 160;
+        glass(false); s = f.S; src = f; slow = clips.active.speed; showFP(false); rig.update(f, raw); fx.emit(raw * slow, s); fx.step(raw * slow); fish = 0.12; speed = 1 / 160;
         audio.update(src, raw, false, { fp: false, camD: camera.position.distanceTo(rig.root.position), slow, tunnel: (st.cover || {}).tunnel || 0, walls: (st.cover || {}).walls || 0, listener: { x: camera.position.x, z: camera.position.z, rx: Math.sin(s.psi), rz: Math.cos(s.psi) }, traffic: [] });
         $('#clipBar').style.transform = `scaleX(${(clips.active.t - clips.active.cuts[0].t0) / (clips.active.cuts[clips.active.cuts.length - 1].t1 - clips.active.cuts[0].t0)})`;
       } else {
@@ -526,12 +555,12 @@ window.Ride = {
         if (live) { fx.emit(dt, S); clips.record(st.now, dt); }
         fx.step(st.paused && !mp ? 0 : dt);
         if (st.started) {
-          updateCamera(raw); updateHUD(raw); const cv = st.cover || {}, hx = Math.cos(S.psi), hz = -Math.sin(S.psi); fpEnv = st.cam !== 'tp';
+          updateCamera(raw); updateHUD(raw); glass(true); const cv = st.cover || {}, hx = Math.cos(S.psi), hz = -Math.sin(S.psi); fpEnv = st.cam !== 'tp';
           audio.update(ph, raw, st.paused, { bell: info.bell, town: life.inTown(S), gravel: world.ground(S.x, S.z).gravel, fp: fpEnv, camD: 4.5, slow, tunnel: cv.tunnel || 0, walls: cv.walls || 0, traffic: life.nearestVehicles(S, 2), listener: { x: S.x, z: S.z, rx: -hz, rz: hx } }); audio.setHorn(!st.paused && !!input.horn);
           fish = st.cam === 'tp' || S.crashed ? 0.18 : 0.72; speed = tricks.full > 0 ? 1 / 75 : 1 / 95;                // Belichtungszeit in Sekunden
         } else {
-          // Startbild: Kamera kreist langsam ums Motorrad
-          introT += raw; showFP(false); const a = S.psi + 0.75 + Math.sin(introT * 0.12) * 0.5; camera.position.set(S.x + Math.cos(a) * 3.6, S.y - 0.15, S.z - Math.sin(a) * 3.6); tmp.set(S.x - Math.sin(a) * 0.9, S.y - 0.05, S.z - Math.cos(a) * 0.9); camera.up.set(0, 1, 0); camera.lookAt(tmp); camera.fov = 44; camera.near = 0.05;
+          // Startbild: Kamera kreist langsam ums Motorrad, das rechts neben der Tafel steht
+          introT += raw; showFP(false); const k = innerWidth > 1000 ? 0.85 : 0, a = S.psi + 0.75 + Math.sin(introT * 0.12) * 0.5; camera.position.set(S.x + Math.cos(a) * 3.6, S.y - 0.15, S.z - Math.sin(a) * 3.6); tmp.set(S.x + Math.sin(a) * k, S.y - 0.05, S.z + Math.cos(a) * k); camera.up.set(0, 1, 0); camera.lookAt(tmp); camera.fov = 44; camera.near = 0.05;
         }
       }
       camera.updateProjectionMatrix(); updateLight(raw, s); world.update(camera.position.x, camera.position.z, performance.now() / 1000);

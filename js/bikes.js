@@ -20,16 +20,17 @@
     get id() { let v = null; try { v = localStorage.getItem(KEY); } catch (e) { /* privat */ } return Bikes.get(v) ? v : list[0].id; },
     current: () => Bikes.get(Bikes.id),
     select(id) { if (!Bikes.get(id)) return false; try { localStorage.setItem(KEY, id); } catch (e) { /* privat */ } return true; },
-    /** Akzentfarbe und Namen eines Bikes in die Seite schreiben: <span data-bike="name">, bei Listen mit Nummer: "hero0" */
+    /** Farbe je Fahrer: gleich in der Lobby, auf dem Schild und auf der Karte */
+    riders: ['#6aa2ff', '#ff86bb', '#8cf07a', '#cdadff'],
+    /** Namen eines Bikes in die Seite schreiben: <span data-bike="name">, bei Listen mit Nummer: "hero0" */
     paint(b) {
-      document.documentElement.style.setProperty('--acc', b.accent);
       document.querySelectorAll('[data-bike]').forEach(el => { const k = el.dataset.bike, m = /^(\D+)(\d)$/.exec(k), v = m ? b[m[1]] && b[m[1]][+m[2]] : b[k]; if (v !== undefined) el.textContent = v; });
     }
   };
 
   // ---------- Husqvarna FE 501 ----------
   Bikes.add({
-    id: 'fe501', brand: 'Husqvarna', name: 'FE 501', line: 'Supermoto Black', year: 'MY 2020', accent: '#e6e21f',
+    id: 'fe501', brand: 'Husqvarna', name: 'FE 501', line: 'Supermoto Black', year: 'MY 2020',
     hero: ['FE', '501'], eyebrow: 'Einzylinder · 510,9 cm³ · 6 Gänge', sub: ['Supermoto-Umbau', 'Black Edition'], style: ['Supermoto', 'Black'], parts: 143,
     facts: [['Leistung', '63 PS'], ['Drehmoment', '52 Nm'], ['Gewicht', '108,8 kg'], ['Räder', '17″ / 17″'], ['Bremse vorn', 'Ø 310 mm']],
     build: (THREE, H, o) => window.buildBike(THREE, H, o), specs: () => window.BIKE_SPECS,
@@ -38,7 +39,7 @@
 
   // ---------- KTM EXC 500 (2012), Supermoto-Umbau ----------
   Bikes.add({
-    id: 'exc500', brand: 'KTM', name: 'EXC 500', line: 'Supermoto Weiss-Schwarz', year: 'MY 2012', accent: '#ff6a13',
+    id: 'exc500', brand: 'KTM', name: 'EXC 500', line: 'Supermoto Weiss-Schwarz', year: 'MY 2012',
     hero: ['EXC', '500'], eyebrow: 'Einzylinder · 510,4 cm³ · 6 Gänge', sub: ['Supermoto-Umbau', 'Slick Design'], style: ['Supermoto', 'Weiss-Schwarz'], parts: 143,
     facts: [['Leistung', 'ca. 59 PS'], ['Drehmoment', 'ca. 58 Nm'], ['Gewicht', '111,5 kg'], ['Räder', '17″ / 17″'], ['Bremse vorn', 'Ø 320 mm']],
     build: (THREE, H, o) => window.buildBikeKTM(THREE, H, o), specs: () => window.KTM_SPECS,
@@ -53,7 +54,7 @@
           kR: 17800, F0R: 240, cR: 1450, rR: 2450, TR: 0.265, kF: 9300, F0F: 170, cF: 820, rF: 1450, TF: 0.255,                       // Federbein ohne Umlenkung, straffer
           brakeF: 1150, brakeR: 420, eb0: 5.2, eb1: 0.0027
         },
-        cg: [0.63, 0.805], tail: [-0.2, 0.86]
+        cg: [0.63, 0.805], tail: [-0.235, 0.98]
       },
       rig: {
         lever: [1.0075, 1.197, 0.222], lhb: null, head: [0.585, 1.61, 0], hand: [0.838, 1.268],

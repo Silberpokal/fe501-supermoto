@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Garage · FE 501</title>
-  <link rel="stylesheet" href="css/ui.css?v=45">
-  <link rel="stylesheet" href="css/garage.css?v=45">
+  <link rel="stylesheet" href="css/ui.css?v=47">
+  <link rel="stylesheet" href="css/garage.css?v=47">
   <script type="importmap">
   { "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
@@ -22,9 +22,9 @@
   </div>
 
   <!-- Kopfzeile -->
-  <header class="bar">
-    <a class="btn" href="index.html" id="back">←&nbsp;&nbsp;Menü</a>
-    <div class="crumb mono"><span class="mute">Garage&nbsp;&nbsp;/</span>&nbsp;&nbsp;<span data-bike="name">FE 501</span>&nbsp;&nbsp;<span class="mute" data-bike="line">Supermoto Black</span></div>
+  <header class="bar glass" data-lens="12">
+    <a class="btn" href="index.html" id="back"><span class="arr left"></span>Menü</a>
+    <div class="crumb"><b class="hd" data-bike="name">FE 501</b><span class="mute mono" data-bike="line">Supermoto Black</span></div>
     <div class="seg" id="views">
       <button class="btn" data-view="iso" title="3/4-Ansicht (R)">3/4</button>
       <button class="btn" data-view="left">Links</button>
@@ -34,14 +34,14 @@
       <button class="btn" data-view="top">Oben</button>
       <button class="btn" data-view="bottom">Unten</button>
     </div>
-    <a class="btn accent" href="ride.html" id="rideBtn">Fahren&nbsp;&nbsp;→</a>
+    <a class="btn accent" href="ride.html" id="rideBtn">Fahren<span class="arr"></span></a>
   </header>
 
   <!-- Teile-Index -->
-  <aside id="sidebar">
+  <aside id="sidebar" class="glass" data-lens="14">
     <div class="sideHead">
-      <div class="title"><span>Teile</span><span class="mono mute"><span id="partCount">0</span> Stück · <span id="catCount">0</span> Gruppen</span></div>
-      <input id="search" type="search" placeholder="Suchen — Bremse, Kette, Kupfer …" autocomplete="off" spellcheck="false">
+      <div class="title"><span class="hd">Teile</span><span class="mono mute"><span id="partCount">0</span> Stück · <span id="catCount">0</span> Gruppen</span></div>
+      <input id="search" type="search" placeholder="Suchen: Bremse, Kette, Kupfer …" aria-label="Teile suchen" autocomplete="off" spellcheck="false">
       <div class="listActions">
         <button class="btn" data-action="expandAll">Alle öffnen</button>
         <button class="btn" data-action="collapseAll">Alle schliessen</button>
@@ -51,9 +51,8 @@
   </aside>
 
   <!-- Werkzeuge unten -->
-  <div id="toolbar">
+  <div id="toolbar" class="glass" data-lens="12">
     <div class="group">
-      <span class="label mono">Modus</span>
       <button class="btn" data-toggle="rotate">Drehen</button>
       <button class="btn" data-toggle="ride">Räder</button>
       <button class="btn" data-toggle="xray" title="Röntgen (X)">Röntgen</button>
@@ -61,7 +60,7 @@
     </div>
     <div class="group explode">
       <span class="label mono">Explosion</span>
-      <input id="explode" type="range" min="0" max="1" step="0.01" value="0">
+      <input id="explode" aria-label="Explosion" type="range" min="0" max="1" step="0.01" value="0">
       <span class="mono" id="explodeVal">0%</span>
     </div>
     <div class="group">
@@ -72,14 +71,14 @@
   </div>
 
   <!-- Info-Karte -->
-  <div id="info" class="hidden">
-    <div class="infoTop mono"><span id="infoNo">000</span><span class="mute">/</span><span class="mute" id="infoTotal">000</span><span class="sp"></span><span id="infoCat"></span><button class="close" data-action="deselect" title="Auswahl aufheben (Esc)">×</button></div>
-    <h2 id="infoName"></h2>
+  <div id="info" class="glass hidden" data-lens="12">
+    <div class="infoTop mono"><span id="infoNo">000</span><span class="mute">/</span><span class="mute" id="infoTotal">000</span><span class="sp"></span><span id="infoCat"></span><button class="close" data-action="deselect" title="Auswahl aufheben (Esc)" aria-label="Auswahl aufheben">×</button></div>
+    <h2 id="infoName" class="hd"></h2>
     <p id="infoDesc"></p>
     <div class="infoActions">
-      <button class="btn" data-action="focus">Fokus&nbsp;<span class="mute">F</span></button>
-      <button class="btn" data-action="isolate">Isolieren&nbsp;<span class="mute">I</span></button>
-      <button class="btn" data-action="hide">Ausblenden&nbsp;<span class="mute">H</span></button>
+      <button class="btn" data-action="focus">Fokus <span class="kbd">F</span></button>
+      <button class="btn" data-action="isolate">Isolieren <span class="kbd">I</span></button>
+      <button class="btn" data-action="hide">Ausblenden <span class="kbd">H</span></button>
     </div>
   </div>
 
@@ -87,22 +86,23 @@
   <div id="tooltip"></div>
 
   <div id="specs" class="modal hidden">
-    <div class="modalBox">
-      <div class="sheetHead"><span class="mono">Technische Daten</span><button class="btn close2" data-action="specs">Schliessen</button></div>
-      <h2><span data-bike="name">FE 501</span> · <span data-bike="line">Supermoto Black</span></h2>
+    <div class="modalBox glass">
+      <div class="sheetHead"><span class="mute">Technische Daten</span><button class="btn close2" data-action="specs">Schliessen</button></div>
+      <h2 class="hd"><span data-bike="name">FE 501</span> · <span data-bike="line">Supermoto Black</span></h2>
       <p class="note mono mute">Ungefähre Werksangaben · Umbauteile nach Fotos</p>
-      <table id="specTable"></table>
+      <div class="scroll"><table id="specTable"></table></div>
     </div>
   </div>
 
   <div id="fade"></div>
 
-  <script src="js/helpers.js?v=45"></script>
-  <script src="js/bike.js?v=45"></script>
-  <script src="js/bike-kit.js?v=45"></script>
-  <script src="js/bike-ktm.js?v=45"></script>
-  <script src="js/bikes.js?v=45"></script>
-  <script src="js/app.js?v=45"></script>
+  <script src="js/helpers.js?v=47"></script>
+  <script src="js/bike.js?v=47"></script>
+  <script src="js/bike-kit.js?v=47"></script>
+  <script src="js/bike-ktm.js?v=47"></script>
+  <script src="js/bikes.js?v=47"></script>
+  <script src="js/glass.js?v=47"></script>
+  <script src="js/app.js?v=47"></script>
   <script type="module">
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';

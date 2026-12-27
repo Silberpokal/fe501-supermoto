@@ -402,11 +402,11 @@
         hands[s > 0 ? 'R' : 'L'] = { s, frame, inv: frame.clone().invert(), m: M4(), twist: 0, cover: 1, pull: 0, c2: 0, p2: 0, w: V(0, 0, 0), sh: V(0, 0, 0), el: V(0, 0, 0) };
       });
 
-      const LIE = bike.lie || [[0.92, 1.22, 0.45], [0.44, 0.36, 0.26], [0, 0.03, 0.05], [1.48, 0.03, 0.04], [-0.42, 0.86, 0.08], [0, 0.65, 0.04]];      // Auflagepunkte im Sturz
+      const LIE = geo.lie || bike.lie || [[0.92, 1.22, 0.45], [0.44, 0.36, 0.26], [0, 0.03, 0.05], [1.48, 0.03, 0.04], [-0.42, 0.86, 0.08], [0, 0.65, 0.04]];      // Auflagepunkte im Sturz
       const spr = (x = 0) => ({ x, v: 0 });
       const st = { ok: false, src: null, t: 0, steer: 0, x: 0, z: 0, vy: 0, phi: 0, th: 0, yaw: 0, gear: 0, crashed: false, ax: 0, axS: 0, ay: 0, dphi: 0, dth: 0, dpsi: 0, psi: 0, air: 0, whe: 0, sto: 0, idle0: 1, idle: 1, cor: 0, brk: 0, gas: 0, wr: 0, bf: 0, lie: 0, shiftT: 9, shiftD: 1, rb: 0, bh: 0, upR: 0, upL: 0, out: [[0.4, 0.4], [0.4, -0.4]] };
       const q = { px: spr(0.445), py: spr(1.04), pz: spr(), pr: spr(), tl: spr(0.34), tr: spr(), ty: spr(), hy: spr(), hp: spr(), hr: spr(), eR: spr(0.45), eL: spr(0.45), gR: spr(), gL: spr(), cx: spr(), cy: spr(), cz: spr() };
-      const ST = bike.seat, seatY = ST ? x => { if (x <= ST[0][0]) return ST[0][1]; for (let i = 1; i < ST.length; i++) if (x <= ST[i][0]) { const a = ST[i - 1], b = ST[i]; return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); } return ST[ST.length - 1][1]; } : x => x < 0.3 ? 0.938 + (0.3 - x) * 0.05 : x < 0.462 ? 0.938 : x < 0.63 ? 0.939 + (x - 0.462) * 0.137 : 0.962 + (x - 0.63) * 0.19;
+      const ST = geo.seat || bike.seat, seatY = ST ? x => { if (x <= ST[0][0]) return ST[0][1]; for (let i = 1; i < ST.length; i++) if (x <= ST[i][0]) { const a = ST[i - 1], b = ST[i]; return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); } return ST[ST.length - 1][1]; } : x => x < 0.3 ? 0.938 + (0.3 - x) * 0.05 : x < 0.462 ? 0.938 : x < 0.63 ? 0.939 + (x - 0.462) * 0.137 : 0.962 + (x - 0.63) * 0.19;
 
       const Ls = Math.hypot(PIV[0], PIV[1] - RY), a00 = Math.atan2(RY - PIV[1], -PIV[0]), a0 = a00 < 0 ? a00 + 2 * PI : a00;
       const bm = skel.boneMatrices, setB = (i, m) => m.toArray(bm, i * 16);

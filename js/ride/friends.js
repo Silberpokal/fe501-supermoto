@@ -10,7 +10,7 @@
    ===================================================================== */
 window.RideFriends = function ({ THREE, H, scene, world, ph, st, fx, audio, camera, room, solid, geoOf, flash }) {
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, PI = Math.PI, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
-  const LEN = 60, COL = ['#54c7ff', '#ff6fae', '#8dff6a', '#c9a2ff'], MAXR = window.Net.MAX - 1, S = ph.S, me = room.id;
+  const LEN = 60, COL = window.Bikes.riders, MAXR = window.Net.MAX - 1, S = ph.S, me = room.id;
   let life = null, live = true, sendT = 0, carT = 0, walkT = 0, lastFrame = performance.now(), losT = 0, listT = 0, back = null;
 
   // ---------- Lage packen: feste Stellen, begrenzte Zahlenbereiche ----------
@@ -104,17 +104,21 @@ window.RideFriends = function ({ THREE, H, scene, world, ph, st, fx, audio, came
   const pv = new THREE.Vector3(), pc = new THREE.Vector3();
   function clear(r) { const Q = r.S, c = camera.position, y1 = Q.y + 0.9, d = Math.hypot(Q.x - c.x, Q.z - c.z), n = Math.min(44, Math.ceil(d / 1.6)); for (let i = 2; i < n - 1; i++) { const t = i / n, x = lerp(c.x, Q.x, t), y = lerp(c.y, y1, t), z = lerp(c.z, Q.z, t); if (world.cover(x, z).tunnel > 0.4) continue; const h = world.terrainH(x, z); if (h > y + 0.3 || (y < h + 6 && solid(x, z))) return false; } return true; }
   function plates(fish) {
-    const los = performance.now() > losT; if (los) losT = performance.now() + 220; const W = innerWidth, Hh = innerHeight, asp = W / Hh, RR = Math.hypot(asp, 1), tan = Math.tan(camera.fov * PI / 360), half = Math.atan(tan * RR);
-    R.forEach(r => {
+    const los = performance.now() > losT; if (los) losT = performance.now() + 220; const W = innerWidth, Hh = innerHeight, asp = W / Hh, RR = Math.hypot(asp, 1), tan = Math.tan(camera.fov * PI / 360), half = Math.atan(tan * RR), put = [];
+    [...R.values()].sort((a, b) => a.d - b.d).forEach(r => {
       const Q = r.S; r.d = Math.hypot(Q.x - camera.position.x, Q.z - camera.position.z); let o = r.shown && r.d > 3 && r.d < 420 ? 1 : 0;
       if (o) { if (los) r.vis = clear(r); if (!r.vis) o = 0; }
       if (o) {
         pv.set(Q.x, (Q.crashed ? Q.gR + 1.1 : Q.y + 1.12 + 0.5 * Q.su + 0.15 * Q.kn), Q.z); pc.copy(pv).applyMatrix4(camera.matrixWorldInverse); if (pc.z > -0.5) o = 0; else {
           pv.project(camera); let px = pv.x * asp, py = pv.y; const rs = Math.hypot(px, py) / RR; if (rs > 1e-4) { let lo = 0, hi = 1.3; for (let i = 0; i < 14; i++) { const q = (lo + hi) / 2, s = q * half < 1.5 ? lerp(q, Math.tan(q * half) / (tan * RR), fish) : 9; if (s < rs) lo = q; else hi = q; } px *= lo / rs; py *= lo / rs; }
-          const X = (px / asp * 0.5 + 0.5) * W, Y = (0.5 - py * 0.5) * Hh; if (X < -80 || X > W + 80 || Y < 0 || Y > Hh) o = 0; else r.plate.style.transform = `translate(${X.toFixed(1)}px, ${Y.toFixed(1)}px) translate(-50%, -100%) scale(${clamp(1.05 - r.d / 500, 0.7, 1)})`;
+          let X = (px / asp * 0.5 + 0.5) * W, Y = (0.5 - py * 0.5) * Hh; const k = clamp(1.05 - r.d / 500, 0.8, 1), w = 74 * k, h = 30 * k, hit = b => X + w > b.left && X - w < b.right && Y > b.top && Y - h < b.bottom;
+          for (const b of st.panes) if (hit(b)) { const l = b.left - w - 6, q = b.right + w + 6, n = X - l < q - X ? l : q; if (Math.abs(n - X) < 80) X = n; }   // neben die Anzeige rücken statt verschwinden
+          for (const b of put) if (hit(b)) Y = b.top - 3;                                     // zwei Schilder übereinander stapeln
+          if (X < -80 || X > W + 80 || Y < 0 || Y > Hh || st.panes.some(hit)) o = 0; else put.push({ left: X - w, right: X + w, top: Y - h, bottom: Y });
+          if (o) r.plate.style.transform = `translate(${X.toFixed(1)}px, ${Y.toFixed(1)}px) translate(-50%, -100%) scale(${k})`;
         }
       }
-      r.plate.style.opacity = o ? clamp(1.25 - r.d / 380, 0.3, 1) : 0; if (o) { const t = r.pause ? 'Pause' : Math.round(r.d) + ' m'; if (r.dist.textContent !== t) r.dist.textContent = t; }
+      r.plate.style.opacity = o ? clamp(1.4 - r.d / 380, 0.55, 1) : 0; if (o) { const t = r.pause ? 'Pause' : Math.round(r.d) + ' m'; if (r.dist.textContent !== t) r.dist.textContent = t; }
     });
     if (performance.now() > listT) { listT = performance.now() + 500; listEl.textContent = ''; R.forEach(r => { const d = tag('div'), i = tag('i'); i.style.background = COL[r.id]; d.append(i, tag('b', '', r.name), tag('span', '', word(r))); listEl.append(d); }); }
   }

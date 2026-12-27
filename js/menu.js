@@ -36,9 +36,9 @@ window.Menu = {
 
     // ---------- Bike-Auswahl: gilt sofort für Lobby, Garage und Fahrt ----------
     const Bikes = window.Bikes; let BK = Bikes.current(), show = null;
-    const picks = Bikes.list.map((b, i) => {
+    const picks = Bikes.list.map(b => {
       const el = document.createElement('button'); el.className = 'pick'; el.type = 'button'; el.setAttribute('role', 'radio');
-      [['no mono', String(i + 1).padStart(2, '0')], ['t', b.name], ['d mono', b.brand]].forEach(([c, t]) => { const s = document.createElement('span'); s.className = c; s.textContent = t; el.appendChild(s); });
+      [['t', b.name], ['d', b.brand]].forEach(([c, t]) => { const s = document.createElement('span'); s.className = c; s.textContent = t; el.appendChild(s); });
       el.onclick = () => choose(b); $('#bikes').appendChild(el); return el;
     });
     const label = () => {
@@ -60,33 +60,47 @@ window.Menu = {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     host.appendChild(renderer.domElement);
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0a0a0b);
-    scene.fog = new THREE.Fog(0x0a0a0b, 5, 11);
+    const scene = new THREE.Scene(), NIGHT = 0x080b10, still = matchMedia('(prefers-reduced-motion: reduce)');
+    scene.background = new THREE.Color(NIGHT);
+    scene.fog = new THREE.Fog(NIGHT, 7, 13);
     scene.environment = H.studioEnv(renderer);
-    scene.environmentIntensity = 0.8;
+    scene.environmentIntensity = 0.95;
 
-    const camera = new THREE.PerspectiveCamera(24, innerWidth / innerHeight, 0.05, 40);
+    const camera = new THREE.PerspectiveCamera(24, innerWidth / innerHeight, 0.05, 40), target = new THREE.Vector3(0, 0.62, 0);
+    camera.position.set(3.6, 1.05, 4.6); camera.lookAt(target); camera.updateMatrixWorld();
 
-    // Boden: dunkler, leicht glänzender Studioboden
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(12, 96), new THREE.MeshStandardMaterial({ color: 0x0c0c0e, roughness: 0.42, envMapIntensity: 0.12 }));
-    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
-    // feiner Ring als Drehscheibe
-    const ring = new THREE.Mesh(new THREE.RingGeometry(1.18, 1.184, 160), new THREE.MeshBasicMaterial({ color: 0x2a2b2e }));
-    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.001; scene.add(ring);
+    // Boden: matt, damit kein Streiflicht hinter der Schrift ausbleicht
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(12, 96), new THREE.MeshLambertMaterial({ color: 0x1a222c }));
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; floor.renderOrder = -4; scene.add(floor);
 
-    // Licht: harter Spot von oben, kühles Gegenlicht, warmes Fülllicht von unten vorne
-    const spot = new THREE.SpotLight(0xffffff, 60, 12, 0.34, 0.9, 1.2);
-    spot.position.set(0.3, 5.4, 0.9); spot.target.position.set(0, 0.4, 0);
+    // Leuchtwand: die Modellnummer steht gross hinter dem Bike und zeichnet seinen Umriss
+    const away = camera.position.clone().sub(target).setY(0).normalize(), sign = new THREE.Group(); sign.position.copy(away).multiplyScalar(-3.6); sign.rotation.y = Math.atan2(away.x, away.z); scene.add(sign);
+    const paper = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = new THREE.CanvasTexture(c); x.colorSpace = THREE.SRGBColorSpace; return { c, g: c.getContext('2d'), x }; };
+    const front = paper(1536, 768), low = paper(384, 192), haze = paper(256, 256);
+    const plate = (tex, w, h, y, o) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial(Object.assign({ map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false }, o))); m.position.y = y; sign.add(m); return m; };
+    { const g = haze.g.createRadialGradient(128, 128, 0, 128, 128, 128); [[0, 'rgba(112,170,204,.62)'], [0.35, 'rgba(62,104,134,.34)'], [0.7, 'rgba(26,48,66,.12)'], [1, 'rgba(8,11,16,0)']].forEach(q => g.addColorStop(...q)); haze.g.fillStyle = g; haze.g.fillRect(0, 0, 256, 256); }
+    const glow = plate(haze.x, 9.5, 5.2, 1.25, {}); glow.position.z = -0.4; glow.renderOrder = -3;
+    const digits = plate(front.x, 4.6, 2.3, 1.12, {}); digits.renderOrder = -2;
+    const mirror = plate(low.x, 4.6, 2.3, -1.12, { depthTest: false, opacity: 0.3 }); mirror.scale.y = -1; mirror.renderOrder = -1; mirror.material.side = THREE.DoubleSide;
+    const number = b => {
+      const { c, g, x } = front, W = c.width, Hh = c.height; g.clearRect(0, 0, W, Hh); g.font = 'italic 900 700px Saira, "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+      const s = b.hero[1], m = g.measureText(s), k = Math.min(1, (W - 60) / m.width), up = m.actualBoundingBoxAscent * k, l = g.createLinearGradient(0, -up / k, 0, 0); l.addColorStop(0, '#eaf8ff'); l.addColorStop(0.45, '#9ccfe6'); l.addColorStop(1, '#2f5e78');      // unten dunkler, damit Räder und Motor davor stehen
+      g.save(); g.translate(W / 2, Hh - 14); g.scale(k, k); g.fillStyle = l; g.shadowColor = 'rgba(125,220,255,.55)'; g.shadowBlur = 34; g.fillText(s, 0, 0); g.restore(); x.needsUpdate = true;
+      const q = low.g; q.clearRect(0, 0, 384, 192); q.filter = 'blur(5px)'; q.drawImage(c, 0, 0, 384, 192); q.filter = 'none'; q.globalCompositeOperation = 'destination-in'; const a = q.createLinearGradient(0, 192, 0, 60); a.addColorStop(0, '#000'); a.addColorStop(1, 'rgba(0,0,0,0)'); q.fillStyle = a; q.fillRect(0, 0, 384, 192); q.globalCompositeOperation = 'source-over'; low.x.needsUpdate = true;
+    };
+    number(BK); if (document.fonts && document.fonts.load) document.fonts.load('italic 900 100px Saira', '0123456789').then(() => number(next || BK)).catch(() => {});
+
+    // Licht: weiches Oberlicht mit Schatten, zwei kühle Kanten
+    const spot = new THREE.SpotLight(0xffffff, 74, 12, 0.36, 0.95, 1.2);
+    spot.position.set(0.6, 5.4, 1.4); spot.target.position.set(0, 0.4, 0);
     spot.castShadow = true; spot.shadow.mapSize.set(2048, 2048); spot.shadow.bias = -0.0003; spot.shadow.normalBias = 0.02;
     scene.add(spot, spot.target);
-    const rim = new THREE.DirectionalLight(0xc9d6ff, 1.6); rim.position.set(-4, 2.2, -3); scene.add(rim);
-    const rim2 = new THREE.DirectionalLight(0xfff1dc, 0.7); rim2.position.set(4, 1.0, -2.5); scene.add(rim2);
-    scene.add(new THREE.HemisphereLight(0x8a8f99, 0x0a0a0a, 0.25));
-
+    const rim = new THREE.DirectionalLight(0xbfe4ff, 2.2); rim.position.set(-4, 2.2, -3); scene.add(rim);
+    const rim2 = new THREE.DirectionalLight(0xe6f4ff, 1.1); rim2.position.set(4, 1.6, 2.5); scene.add(rim2);
+    scene.add(new THREE.HemisphereLight(0x9fb4c6, 0x0c1016, 0.4));
     // Motorrad
     const turn = new THREE.Group(); scene.add(turn);
-    turn.rotation.y = -0.55;
+    const yaw = () => -0.2 + (still.matches ? 0 : 0.38 * Math.sin(t * 0.18)); let t = 0, spin = 0; turn.rotation.y = yaw();
     const made = new Map();   // jedes Bike wird erst gebaut, wenn man es ansieht
     const model = b => {
       if (made.has(b.id)) return made.get(b.id);
@@ -102,38 +116,29 @@ window.Menu = {
     const mates = new THREE.Group(); scene.add(mates); let mateIds = '';
     this.guests = ids => {
       if (ids.join() === mateIds) return; mateIds = ids.join(); mates.clear();
-      ids.forEach((id, i) => { const src = made.get(id) || model(Bikes.get(id)), g = src.clone(true), t = new THREE.Group(); if (src !== shown) src.visible = false; g.visible = true; t.add(g); t.position.set(...[[-2.15, 0, -0.75], [-0.55, 0, -2.65], [-3.7, 0, -1.3]][i % 3]); t.rotation.y = 0.25 - i * 0.5; mates.add(t); });
+      ids.forEach((id, i) => { const src = made.get(id) || model(Bikes.get(id)), g = src.clone(true), t = new THREE.Group(); if (src !== shown) src.visible = false; g.visible = true; t.add(g); t.position.set(...[[-1.95, 0, -0.85], [0.5, 0, -2.25], [-1.2, 0, -2.75]][i % 3]); t.rotation.y = 0.25 - i * 0.5; mates.add(t); });
     };
     const LV = [spot, rim, rim2].map(l => l.intensity), ENV = scene.environmentIntensity;
-    const dim = k => { [spot, rim, rim2].forEach((l, i) => { l.intensity = LV[i] * k; }); scene.environmentIntensity = ENV * k; };
-
-    const target = new THREE.Vector3(0, 0.62, 0);
-    const camBase = new THREE.Vector3(3.6, 1.05, 4.6);
-    const mouse = { x: 0, y: 0, sx: 0, sy: 0 };
-    addEventListener('pointermove', e => { mouse.x = e.clientX / innerWidth - 0.5; mouse.y = e.clientY / innerHeight - 0.5; });
+    const dim = k => { [spot, rim, rim2].forEach((l, i) => { l.intensity = LV[i] * k; }); scene.environmentIntensity = ENV * k; [digits, glow, mirror].forEach((m, i) => { m.material.opacity = [1, 1, 0.3][i] * k; }); };
 
     const onResize = () => {
       renderer.setSize(innerWidth, innerHeight);
       camera.aspect = innerWidth / innerHeight;
-      // Motorrad in die rechte Bildhälfte schieben (links steht das Menü)
-      const shift = innerWidth > 980 ? -innerWidth * 0.2 : 0;
-      camera.setViewOffset(innerWidth, innerHeight, shift, innerHeight * 0.02, innerWidth, innerHeight);
+      // Bike in die freie Fläche zwischen Menü (links) und Dock (unten); im Hochformat nach oben und weiter weg
+      const wide = innerWidth > 680, a = innerWidth / innerHeight; camera.fov = wide ? Math.max(24, 36 / Math.max(a, 1)) : 34;
+      camera.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth * 0.14 : 0, innerHeight * (wide ? 0.06 : 0.2), innerWidth, innerHeight);
       camera.updateProjectionMatrix();
     };
     addEventListener('resize', onResize); onResize();
 
     const clk = new THREE.Clock();
-    let t = 0;
     renderer.setAnimationLoop(() => {
       const dt = Math.min(clk.getDelta(), 0.05); t += dt;
-      turn.rotation.y -= dt * 0.085;
       if (swap > 0) {
-        if (next) { swap = Math.max(0.5, swap - dt / 0.6); dim((swap - 0.5) * 2); turn.rotation.y -= dt * 1.4 * (1 - (swap - 0.5) * 2); if (swap <= 0.5) { shown.visible = false; shown = model(next); shown.visible = true; next = null; } }
-        else { swap = Math.max(0, swap - dt / 0.9); const k = 1 - swap * 2; dim(k * k * (3 - 2 * k)); turn.rotation.y -= dt * 1.4 * swap * 2; }
+        if (next) { swap = Math.max(0.5, swap - dt / 0.6); dim((swap - 0.5) * 2); spin -= dt * 1.4 * (1 - (swap - 0.5) * 2); if (swap <= 0.5) { shown.visible = false; shown = model(next); shown.visible = true; number(next); next = null; spin = 0.5; } }
+        else { swap = Math.max(0, swap - dt / 0.9); const k = 1 - swap * 2; dim(k * k * (3 - 2 * k)); spin *= 1 - Math.min(1, dt * 5); if (swap <= 0) spin = 0; }
       }
-      mouse.sx += (mouse.x - mouse.sx) * 0.04; mouse.sy += (mouse.y - mouse.sy) * 0.04;
-      camera.position.set(camBase.x + mouse.sx * 0.6, camBase.y - mouse.sy * 0.35, camBase.z - mouse.sx * 0.4);
-      camera.lookAt(target);
+      turn.rotation.y = yaw() + (still.matches ? 0 : spin);
       renderer.render(scene, camera);
     });
     requestAnimationFrame(() => $('#fade').classList.add('out'));

@@ -47,12 +47,12 @@ window.App = {
     // Fotostudio: nahtlose graue Hohlkehle mit Lichtverlauf, damit die Lackkanten lesbar bleiben
     const wall = H.canvasTex(1024, 1024, (c, w, h) => {
       const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-      [[0, '#8b8d90'], [0.1, '#7a7c80'], [0.24, '#55575a'], [0.45, '#303235'], [0.75, '#1a1b1d'], [1, '#121314']].forEach(q => g.addColorStop(...q));
+      [[0, '#84909b'], [0.1, '#717d89'], [0.24, '#4b5762'], [0.45, '#28323c'], [0.75, '#131a22'], [1, '#0b1017']].forEach(q => g.addColorStop(...q));
       c.fillStyle = g; c.fillRect(0, 0, w, h);
       const im = c.getImageData(0, 0, w, h); for (let i = 0; i < im.data.length; i += 4) { const n = (Math.random() - 0.5) * 5; im.data[i] += n; im.data[i + 1] += n; im.data[i + 2] += n; } c.putImageData(im, 0, 0);
     });
-    scene.background = new THREE.Color(0x121314);
-    scene.fog = new THREE.Fog(0x121314, 7, 17);
+    scene.background = new THREE.Color(0x0b1017);
+    scene.fog = new THREE.Fog(0x0b1017, 7, 17);
     const ground = new THREE.Mesh(new THREE.CircleGeometry(16, 96), new THREE.MeshStandardMaterial({ map: wall, color: 0x8a8c90, roughness: 0.6, envMapIntensity: 0.2 }));
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(0.7, 0, 0);
@@ -62,7 +62,7 @@ window.App = {
     const ao = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 1.1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, map: H.canvasTex(512, 208, (c, w, h) => { c.clearRect(0, 0, w, h); [[0.21, 0.13], [0.79, 0.12], [0.5, 0.3]].forEach(([x, r], i) => { const g = c.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(0,0,0,${i < 2 ? 0.75 : 0.42})`); g.addColorStop(1, 'rgba(0,0,0,0)'); c.save(); c.translate(x * w, h / 2); c.scale(r * w, h * (i < 2 ? 0.2 : 0.45)); c.fillStyle = g; c.fillRect(-1, -1, 2, 2); c.restore(); }); }) }));
     ao.rotation.x = -Math.PI / 2; ao.position.set(0.74, 0.002, 0); scene.add(ao);
     // ---------- Motorrad aufbauen ----------
-    const BK = window.Bikes.current(), ACC = new THREE.Color(BK.accent).getHex(); window.Bikes.paint(BK); document.title = 'Garage · ' + BK.name;
+    const BK = window.Bikes.current(), ACC = 0x7ddcff; window.Bikes.paint(BK); document.title = 'Garage · ' + BK.name;
     const built = BK.build(THREE, H);
     const bike = new THREE.Group();
     // Fahrzeuglage (z. B. Supermoto-Räder: Bug leicht abgesenkt)
@@ -194,7 +194,7 @@ window.App = {
     orderedCats.forEach((cat, ci) => {
       const wrap = document.createElement('div');
       wrap.className = 'cat collapsed';
-      wrap.innerHTML = `<div class="catHead"><span class="cno">${pad(ci + 1, 2)}</span><span class="cname"></span><span class="count">${pad(cats[cat].length, 2)}</span><span class="arrow">+</span></div><div class="items"></div>`;
+      wrap.innerHTML = `<div class="catHead"><span class="cno">${pad(ci + 1, 2)}</span><span class="cname"></span><span class="count">${pad(cats[cat].length, 2)}</span><span class="arrow arr"></span></div><div class="items"></div>`;
       wrap.querySelector('.cname').textContent = cat;
       const head = wrap.querySelector('.catHead');
       head.onclick = () => wrap.classList.toggle('collapsed');
@@ -206,7 +206,7 @@ window.App = {
         p.no = ++running;
         const el = document.createElement('div');
         el.className = 'item';
-        el.innerHTML = `<span class="ino">${pad(p.no, 3)}</span><span class="name"></span><button class="eye" title="Ein-/Ausblenden"></button>`;
+        el.innerHTML = `<span class="ino">${pad(p.no, 3)}</span><span class="name"></span><button class="eye" title="Ein-/Ausblenden" aria-label="Ein- oder ausblenden"></button>`;
         el.querySelector('.name').textContent = p.name;
         el.title = p.name;
         el.onclick = e => { if (e.target.classList.contains('eye')) return; select(p.idx); focusPart(p.idx); };
@@ -340,7 +340,7 @@ window.App = {
     // Bildmitte nach rechts verschieben, damit die Seitenleiste das Motorrad nicht verdeckt
     const onResize = () => {
       camera.aspect = innerWidth / innerHeight;
-      const side = innerWidth > 1100 ? 360 : 300;
+      const side = innerWidth > 1100 ? 370 : innerWidth > 760 ? 320 : 0;
       camera.setViewOffset(innerWidth, innerHeight, -side / 2, 0, innerWidth, innerHeight);
       camera.updateProjectionMatrix();
       renderer.setSize(innerWidth, innerHeight);

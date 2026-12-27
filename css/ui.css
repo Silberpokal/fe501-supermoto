@@ -1,50 +1,107 @@
 /* =====================================================================
-   Gemeinsames Design-System: Schwarz, Haarlinien, schmale Grotesk,
-   ein einziger Akzent (Signalgelb). Keine Verläufe, kein Glas, keine Glows.
+   Gemeinsames Design-System: Nacht, Firn und Gletscher
+   ---------------------------------------------------------------------
+   Eine Palette für alle Seiten und beide Bikes. Flächen sind aus Glas:
+   Unschärfe, Brechung am Rand (js/glass.js), Lichtkante, Spiegelung,
+   Schatten. Beim Überfahren ändern sich nur Licht, Kante und Farbe,
+   nie Lage, Grösse oder Schriftbreite.
    ===================================================================== */
-@import url('https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Saira:ital,wdth,wght@0,50..125,300..900;1,50..125,300..900&family=Archivo:wdth,wght@62..125,300..900&display=swap');
 
 :root {
-  --ink: #0a0a0b;
-  --ink-2: #111214;
-  --ink-3: #18191c;
-  --line: rgba(236, 235, 230, 0.09);
-  --line-2: rgba(236, 235, 230, 0.18);
-  --bone: #ecebe6;
-  --mute: #8b8c90;
-  --dim: #5c5d61;
-  --acc: #e6e21f;
-  --acc-ink: #0a0a0b;
-  --display: "Archivo", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --ink: #080b10;            /* Nacht: Grund */
+  --fg: #f4f8fb;             /* Firn: Text */
+  --mute: #b9c5d1;           /* Nebentext */
+  --dim: #a9b7c5;            /* leiseste Schrift, auf Glas immer noch über 4,5:1 */
+  --acc: #7ddcff;            /* Gletscher: Auswahl, Fokus, Fortschritt */
+  --acc-ink: #04131b;
+  --bad: #ff7a70;            /* nur Warnung und Begrenzer */
+  --line: rgba(214, 232, 246, .13);
+  --line-2: rgba(214, 232, 246, .24);
+  --well: rgba(3, 6, 10, .42);              /* Vertiefung im Glas */
+  --lit: rgba(214, 238, 252, .13);          /* angeleuchtet */
+  --tint: .6;                               /* wie dunkel das Glas getönt ist */
+  --r: 26px; --r2: 16px;
+  --font: "Saira", "Bahnschrift", "Segoe UI", system-ui, sans-serif;
   --ease: cubic-bezier(.2, .7, .1, 1);
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--bone); font-family: var(--display); font-variation-settings: "wdth" 100; -webkit-font-smoothing: antialiased; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--fg); font-family: var(--font); font-size: 15px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+/* Die Startnummer auf dem Trikot (js/ride/rig.js) wird mit Archivo gezeichnet: hier unsichtbar anfordern, damit sie geladen ist */
+body::after { content: "0123456789 FEXC"; position: fixed; left: 0; top: 0; font: 900 8px "Archivo"; opacity: 0; pointer-events: none; }
 ::selection { background: var(--acc); color: var(--acc-ink); }
+[hidden] { display: none !important; }
+button, input { font-family: inherit; }
 
-.mono { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+.mono { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .mute { color: var(--mute); }
 .acc { color: var(--acc); }
 
-/* Knopf: flach, Haarlinie, kein Radius-Kitsch */
-.btn {
-  font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
-  color: var(--bone); background: transparent; border: 1px solid var(--line-2); border-radius: 2px;
-  padding: 8px 12px; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s, border-color .15s;
-}
-.btn:hover { border-color: var(--bone); }
-.btn.on, .btn:active { background: var(--bone); color: var(--ink); border-color: var(--bone); }
-.btn.accent { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); }
+/* Überschriften: breite, schräge Rennschrift */
+.hd { margin: 0; font-weight: 800; font-style: italic; font-stretch: 112%; line-height: 1; letter-spacing: -.015em; }
 
-.kbd { display: inline-block; min-width: 20px; padding: 2px 6px; border: 1px solid var(--line-2); border-radius: 2px; font-family: var(--mono); font-size: 10.5px; text-align: center; color: var(--bone); }
+/* ---------- Glas ---------- */
+.glass {
+  isolation: isolate; border-radius: var(--r);
+  background: linear-gradient(158deg, rgba(226, 242, 255, .13), rgba(226, 242, 255, .03) 38%, rgba(226, 242, 255, .015) 62%, rgba(226, 242, 255, .07)), rgba(11, 16, 23, var(--tint));
+  -webkit-backdrop-filter: blur(20px) saturate(1.7); backdrop-filter: blur(20px) saturate(1.7);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, .22), inset 0 -10px 22px -14px rgba(190, 226, 250, .28), inset 0 0 26px rgba(190, 226, 250, .045), 0 28px 60px -22px rgba(0, 0, 0, .75), 0 6px 16px -8px rgba(0, 0, 0, .5);
+}
+/* Lichtkante: oben links und unten rechts hell, dazwischen fast weg */
+.glass::before, .edge::before {
+  content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; pointer-events: none; z-index: 1;
+  background: linear-gradient(142deg, rgba(255, 255, 255, .82), rgba(255, 255, 255, .2) 22%, rgba(255, 255, 255, .07) 48%, rgba(255, 255, 255, .14) 76%, rgba(255, 255, 255, .56));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+/* Spiegelung: folgt als Lichtfleck der Maus (--mx, --my aus js/glass.js), bewegt aber nichts */
+.glass::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  background: radial-gradient(340px circle at var(--mx, 18%) var(--my, -8%), rgba(214, 240, 255, .17), rgba(214, 240, 255, 0) 72%);
+}
+
+/* ---------- Knöpfe ---------- */
+.btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 0 16px;
+  font: 600 14px/1 var(--font); color: var(--fg); text-decoration: none; white-space: nowrap; cursor: pointer;
+  background: rgba(214, 238, 252, .08); border: 1px solid var(--line-2); border-radius: 999px;
+  transition: background-color .16s, border-color .16s, box-shadow .16s, color .16s;
+}
+.btn:hover { background-color: rgba(214, 238, 252, .18); border-color: rgba(230, 246, 255, .6); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 0 22px -6px rgba(125, 220, 255, .5); }
+.btn:active { background-color: rgba(214, 238, 252, .28); }
+.btn.on { background-color: var(--acc); border-color: var(--acc); color: var(--acc-ink); }
+.btn.accent {
+  color: var(--acc-ink); border-color: #fff; background: linear-gradient(180deg, #ffffff, #cfeefc);
+  box-shadow: inset 0 1px 0 #fff, inset 0 -8px 16px -8px rgba(60, 170, 215, .55), 0 10px 30px -12px rgba(125, 220, 255, .7);
+}
+.btn.accent:hover { background: linear-gradient(180deg, #ffffff, #e9f8ff); box-shadow: inset 0 1px 0 #fff, inset 0 -8px 16px -8px rgba(60, 170, 215, .3), 0 10px 40px -8px rgba(125, 220, 255, .95); }
+.btn:disabled { opacity: .5; cursor: default; }
+
+/* Fokusrahmen: liegt aussen herum und verschiebt nichts */
+:focus { outline: 0; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+.kbd { display: inline-block; min-width: 24px; padding: 3px 7px; border: 1px solid var(--line-2); border-bottom-color: rgba(214, 232, 246, .45); border-radius: 7px; font: 600 12px/1.25 var(--font); text-align: center; color: var(--fg); background: rgba(214, 238, 252, .09); }
+
+.btn.accent .kbd { color: var(--acc-ink); border-color: rgba(4, 19, 27, .4); background: rgba(4, 19, 27, .07); }
+
+/* Rollbalken im Glas */
+.scroll, #partList, .sheetIn, .modalBox { scrollbar-width: thin; scrollbar-color: rgba(214, 232, 246, .35) transparent; }
 
 /* Seitenübergang */
-#fade { position: fixed; inset: 0; background: var(--ink); z-index: 100; pointer-events: none; opacity: 1; transition: opacity .7s var(--ease); }
+#fade { position: fixed; inset: 0; background: var(--ink); z-index: 100; pointer-events: none; opacity: 1; transition: opacity .6s var(--ease); }
 #fade.out { opacity: 0; }
 #fade.in { opacity: 1; pointer-events: all; }
 
 /* Ladebalken */
-.loadbar { width: 220px; height: 1px; background: var(--line-2); position: relative; overflow: hidden; }
-.loadbar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--acc); transition: width .25s var(--ease); }
+.loadbar { width: 220px; height: 4px; border-radius: 4px; background: var(--line-2); position: relative; overflow: hidden; }
+.loadbar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: inherit; background: var(--acc); transition: width .25s var(--ease); }
+
+/* Pfeil als Zeichnung statt Schriftzeichen */
+.arr { display: block; width: 20px; height: 20px; background: currentColor; -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.5 4l6 6-6 6'/%3E%3C/svg%3E"); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}
+@media (prefers-reduced-transparency: reduce) { :root { --tint: .94; } }
